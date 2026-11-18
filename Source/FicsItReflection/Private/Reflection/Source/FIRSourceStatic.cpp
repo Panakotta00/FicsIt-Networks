@@ -168,7 +168,7 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRClass* ToFillC
 		FIRProp->InternalName = Prop.InternalName;
 		FIRProp->DisplayName = Prop.DisplayName;
 		FIRProp->Description = Prop.Description;
-		FIRProp->PropertyFlags = FIRProp->PropertyFlags | FIR_Prop_Attrib | FIR_Prop_StaticSource;
+		FIRProp->PropertyFlags = FIRProp->PropertyFlags | FIR_Prop_StaticSource;
 		if (UFIRFuncProperty* FIRFuncProp = Cast<UFIRFuncProperty>(FIRProp)) {
 			FIRFuncProp->GetterFunc.GetterFunc = Prop.Get;
 			if ((bool)Prop.Set) FIRFuncProp->SetterFunc.SetterFunc = Prop.Set;
@@ -188,6 +188,9 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRClass* ToFillC
 			break;
 		}
 		switch (Prop.PropType) {
+		case 0:
+			FIRProp->PropertyFlags = FIRProp->PropertyFlags | FIR_Prop_Attrib;
+			break;
 		case 1:
 			FIRProp->PropertyFlags = FIRProp->PropertyFlags | FIR_Prop_ClassProp;
 			break;
@@ -329,7 +332,7 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRStruct* ToFill
 		FIRProp->InternalName = Prop.InternalName;
 		FIRProp->DisplayName = Prop.DisplayName;
 		FIRProp->Description = Prop.Description;
-		FIRProp->PropertyFlags = FIRProp->PropertyFlags | FIR_Prop_Attrib | FIR_Prop_StaticSource;
+		FIRProp->PropertyFlags = FIRProp->PropertyFlags | FIR_Prop_StaticSource;
 		if (UFIRFuncProperty* FIRFuncProp = Cast<UFIRFuncProperty>(FIRProp)) {
 			FIRFuncProp->GetterFunc.GetterFunc = Prop.Get;
 			if ((bool)Prop.Set) FIRFuncProp->SetterFunc.SetterFunc = Prop.Set;
@@ -349,6 +352,9 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRStruct* ToFill
 			break;
 		}
 		switch (Prop.PropType) {
+		case 0:
+			FIRProp->PropertyFlags = FIRProp->PropertyFlags | FIR_Prop_Attrib;
+			break;
 		case 1:
 			FIRProp->PropertyFlags = FIRProp->PropertyFlags | FIR_Prop_ClassProp;
 			break;
