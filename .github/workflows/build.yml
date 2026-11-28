@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: satisfactorymodding/SatisfactoryModLoader
-          ref: a7e855031811d39bbdd12fc2563b87ea2d80cb5f
+          ref: 43b9c2ebc2ebd6355c28d405cd41e64e88058e05
           path: SML
 
       - uses: actions/checkout@v4
