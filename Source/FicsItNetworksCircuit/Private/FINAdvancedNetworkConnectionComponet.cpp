@@ -4,6 +4,7 @@
 #include "Buildables/FGBuildable.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
+#include "Signals/FINSignalSubsystem.h"
 
 void UFINAdvancedNetworkConnectionComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -45,6 +46,11 @@ bool UFINAdvancedNetworkConnectionComponent::ShouldSave_Implementation() const {
 }
 
 void UFINAdvancedNetworkConnectionComponent::NotifyNetworkUpdate_Implementation(int Type, const TSet<UObject*>& Nodes) {
+	// Merging circuits notifies every node about every node of the other circuit.
+	// Skip creating the signals if nothing listens, they would get dropped anyway.
+	AFINSignalSubsystem* SignalSubsystem = AFINSignalSubsystem::GetSignalSubsystem(this);
+	if (!SignalSubsystem || !SignalSubsystem->HasListeners(this)) return;
+
 	for (UObject* Node : Nodes) {
 		if (Node->GetClass()->ImplementsInterface(UFINNetworkComponent::StaticClass())) {
 			netSig_NetworkUpdate(Type, IFINNetworkComponent::Execute_GetID(Node).ToString());

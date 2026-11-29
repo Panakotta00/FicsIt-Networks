@@ -71,6 +71,14 @@ public:
 	void BroadcastSignal(UObject* Sender, const FFINSignalData& Signal);
 
 	/**
+	 * Returns true if anything listens to signals of the given sender
+	 */
+	bool HasListeners(UObject* Sender) const {
+		const FFINSignalListeners* ListenerList = Senders.Find(Sender);
+		return ListenerList && ListenerList->Listeners.Num() > 0;
+	}
+
+	/**
 	 * Adds the given listener to the listener list of the given sender
 	 * the Receiver Trace should point from sender to the receiver
 	 */
