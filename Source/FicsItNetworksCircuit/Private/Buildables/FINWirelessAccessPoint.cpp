@@ -64,6 +64,7 @@ void AFINWirelessAccessPoint::BeginPlay() {
 
 void AFINWirelessAccessPoint::Tick(float DeltaTime) {
 	Super::Tick(DeltaTime);
+	FScopeLock Lock(&HandleMessageMutex);
 	HandledMessages.Empty();
 }
 

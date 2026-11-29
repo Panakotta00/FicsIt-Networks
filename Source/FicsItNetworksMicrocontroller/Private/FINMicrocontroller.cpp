@@ -75,7 +75,10 @@ void AFINMicrocontroller::BeginPlay() {
 void AFINMicrocontroller::Tick(float DeltaTime) {
 	Super::Tick(DeltaTime);
 
-	HandledMessages.Empty();
+	{
+		FScopeLock Lock(&HandledMessagesMutex);
+		HandledMessages.Empty();
+	}
 
 	if (GetStatus() != FIN_Microcontroller_State_Running) return;
 
