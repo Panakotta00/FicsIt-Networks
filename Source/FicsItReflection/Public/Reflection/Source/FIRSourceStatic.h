@@ -4,6 +4,24 @@
 #include "FIRSource.h"
 #include "FIRSourceStatic.generated.h"
 
+/**
+ * FNV-1a hash of a string, used to make static registration IDs unique across source files.
+ */
+constexpr uint32 FIRStaticFileHash(const char* Str) {
+	uint32 Hash = 2166136261u;
+	for (; *Str; ++Str) {
+		Hash = (Hash ^ (uint8)*Str) * 16777619u;
+	}
+	return Hash;
+}
+
+/**
+ * Creates an ID for a statically registered function, property or signal.
+ * __COUNTER__ alone is only unique within one source file (or unity blob), but a type can be
+ * extended in several files (ExtendClass), so the hash of the file name goes into the upper 32 bits.
+ */
+#define FIR_STATIC_ID() ((((uint64)FIRStaticFileHash(__FILE__)) << 32) | (uint64)(uint32)(__COUNTER__))
+
 struct FICSITREFLECTION_API FFIRStaticFuncParamReg {
 	FString InternalName;
 	FText DisplayName;
@@ -53,9 +71,9 @@ struct FICSITREFLECTION_API FFIRStaticClassReg {
 	FString InternalName;
 	FText DisplayName;
 	FText Description;
-	TMap<int, FFIRStaticFuncReg> Functions;
-	TMap<int, FFIRStaticPropReg> Properties;
-	TMap<int, FFIRStaticSignalReg> Signals;
+	TMap<uint64, FFIRStaticFuncReg> Functions;
+	TMap<uint64, FFIRStaticPropReg> Properties;
+	TMap<uint64, FFIRStaticSignalReg> Signals;
 };
 
 struct FICSITREFLECTION_API FFIRStaticStructReg {
@@ -63,8 +81,8 @@ struct FICSITREFLECTION_API FFIRStaticStructReg {
 	FText DisplayName;
 	FText Description;
 	bool bConstructable;
-	TMap<int, FFIRStaticFuncReg> Functions;
-	TMap<int, FFIRStaticPropReg> Properties;
+	TMap<uint64, FFIRStaticFuncReg> Functions;
+	TMap<uint64, FFIRStaticPropReg> Properties;
 
 	FFIRStaticStructReg() = default;
 	FFIRStaticStructReg(const FString& InternalName, const FText& DisplayName, const FText& Description, bool bConstructable) : InternalName(InternalName), DisplayName(DisplayName), Description(Description), bConstructable(bConstructable) {}
@@ -76,6 +94,9 @@ class FICSITREFLECTION_API UFIRSourceStatic : public UFIRSource {
 	
 	static TMap<UClass*, FFIRStaticClassReg> Classes;
 	static TMap<UScriptStruct*, FFIRStaticStructReg> Structs;
+
+	/** Logs a warning if a registration ID is already used by another entry, which would get overwritten. */
+	static void WarnDuplicateID(const TCHAR* Kind, const UStruct* Type, uint64 ID, const FString& ExistingName, const FString& NewName);
 	
 public:
 	static void AddClass(UClass* Class, const FFIRStaticClassReg& ClassReg) {
@@ -84,38 +105,49 @@ public:
 	static void AddStruct(UScriptStruct* Struct, const FFIRStaticStructReg& StructReg) {
 		Structs.Add(Struct, StructReg);
 	}
-	static void AddFunction(UClass* Class, int FuncID, const FFIRStaticFuncReg& FuncReg) {
-		Classes.Find(Class)->Functions.FindOrAdd(FuncID) = FuncReg;
+	static void AddFunction(UClass* Class, uint64 FuncID, const FFIRStaticFuncReg& FuncReg) {
+		FFIRStaticFuncReg& Reg = Classes.Find(Class)->Functions.FindOrAdd(FuncID);
+		WarnDuplicateID(TEXT("function"), Class, FuncID, Reg.InternalName, FuncReg.InternalName);
+		Reg = FuncReg;
 	}
-	static void AddFunction(UScriptStruct* Struct, int FuncID, const FFIRStaticFuncReg& FuncReg) {
+	static void AddFunction(UScriptStruct* Struct, uint64 FuncID, const FFIRStaticFuncReg& FuncReg) {
 		FFIRStaticStructReg* StructReg = Structs.Find(Struct);
+		if (const FFIRStaticFuncReg* Existing = StructReg->Functions.Find(FuncID)) {
+			WarnDuplicateID(TEXT("function"), Struct, FuncID, Existing->InternalName, FuncReg.InternalName);
+		}
 		FFIRStaticFuncReg& Reg = StructReg->Functions.FindOrAdd(FuncID, FuncReg);
 		Reg.InternalName.RemoveFromEnd(TEXT("_0"));
 	}
-	static void AddFuncParam(UClass* Class, int FuncID, int ParamPos, const FFIRStaticFuncParamReg& ParamReg) {
+	static void AddFuncParam(UClass* Class, uint64 FuncID, int ParamPos, const FFIRStaticFuncParamReg& ParamReg) {
 		Classes.FindOrAdd(Class).Functions.FindOrAdd(FuncID).Parameters.FindOrAdd(ParamPos) = ParamReg;
 	}
-	static void AddFuncParam(UScriptStruct* Struct, int FuncID, int ParamPos, const FFIRStaticFuncParamReg& ParamReg) {
+	static void AddFuncParam(UScriptStruct* Struct, uint64 FuncID, int ParamPos, const FFIRStaticFuncParamReg& ParamReg) {
 		Structs.FindOrAdd(Struct).Functions.FindOrAdd(FuncID).Parameters.FindOrAdd(ParamPos) = ParamReg;
 	}
-	static void AddProp(UClass* Class, int PropID, const FFIRStaticPropReg& PropReg) {
-		Classes.FindOrAdd(Class).Properties.FindOrAdd(PropID) = PropReg;
+	static void AddProp(UClass* Class, uint64 PropID, const FFIRStaticPropReg& PropReg) {
+		FFIRStaticPropReg& Reg = Classes.FindOrAdd(Class).Properties.FindOrAdd(PropID);
+		WarnDuplicateID(TEXT("property"), Class, PropID, Reg.InternalName, PropReg.InternalName);
+		Reg = PropReg;
 	}
-	static void AddProp(UScriptStruct* Struct, int PropID, const FFIRStaticPropReg& PropReg) {
-		Structs.FindOrAdd(Struct).Properties.FindOrAdd(PropID) = PropReg;
+	static void AddProp(UScriptStruct* Struct, uint64 PropID, const FFIRStaticPropReg& PropReg) {
+		FFIRStaticPropReg& Reg = Structs.FindOrAdd(Struct).Properties.FindOrAdd(PropID);
+		WarnDuplicateID(TEXT("property"), Struct, PropID, Reg.InternalName, PropReg.InternalName);
+		Reg = PropReg;
 	}
-	static void AddPropSetter(UClass* Class, int PropID, const TFunction<void(const FFIRExecutionContext&, const FIRAny&)>& Set) {
+	static void AddPropSetter(UClass* Class, uint64 PropID, const TFunction<void(const FFIRExecutionContext&, const FIRAny&)>& Set) {
 		FFIRStaticPropReg& Reg = Classes.FindOrAdd(Class).Properties.FindOrAdd(PropID);
 		Reg.Set = Set;
 	}
-	static void AddPropSetter(UScriptStruct* Struct, int PropID, const TFunction<void(const FFIRExecutionContext&, const FIRAny&)>& Set) {
+	static void AddPropSetter(UScriptStruct* Struct, uint64 PropID, const TFunction<void(const FFIRExecutionContext&, const FIRAny&)>& Set) {
 		FFIRStaticPropReg& Reg = Structs.FindOrAdd(Struct).Properties.FindOrAdd(PropID);
 		Reg.Set = Set;
 	}
-	static void AddSignal(UClass* Class, int SignalID, const FFIRStaticSignalReg& SignalReg) {
-		Classes.FindOrAdd(Class).Signals.FindOrAdd(SignalID) = SignalReg;
+	static void AddSignal(UClass* Class, uint64 SignalID, const FFIRStaticSignalReg& SignalReg) {
+		FFIRStaticSignalReg& Reg = Classes.FindOrAdd(Class).Signals.FindOrAdd(SignalID);
+		WarnDuplicateID(TEXT("signal"), Class, SignalID, Reg.InternalName, SignalReg.InternalName);
+		Reg = SignalReg;
 	}
-	static void AddSignalParam(UClass* Class, int SignalID, int ParamPos, const FFIRStaticSignalParamReg& SignalParamReg) {
+	static void AddSignalParam(UClass* Class, uint64 SignalID, int ParamPos, const FFIRStaticSignalParamReg& SignalParamReg) {
 		Classes.FindOrAdd(Class).Signals.FindOrAdd(SignalID).Parameters.FindOrAdd(ParamPos) = SignalParamReg;
 	}
 

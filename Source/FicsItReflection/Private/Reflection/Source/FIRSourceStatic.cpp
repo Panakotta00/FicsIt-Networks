@@ -57,6 +57,11 @@
 TMap<UClass*, FFIRStaticClassReg> UFIRSourceStatic::Classes;
 TMap<UScriptStruct*, FFIRStaticStructReg> UFIRSourceStatic::Structs;
 
+void UFIRSourceStatic::WarnDuplicateID(const TCHAR* Kind, const UStruct* Type, uint64 ID, const FString& ExistingName, const FString& NewName) {
+	if (ExistingName.IsEmpty() || ExistingName == NewName) return;
+	UE_LOG(LogFicsItReflection, Warning, TEXT("Static reflection %s ID %llu of '%s' is used by '%s' and '%s', '%s' gets overwritten"), Kind, ID, *GetNameSafe(Type), *ExistingName, *NewName, *ExistingName);
+}
+
 bool UFIRSourceStatic::ProvidesRequirements(UClass* Class) const {
 	return Classes.Contains(Class);
 }
@@ -75,7 +80,7 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRClass* ToFillC
 	ToFillClass->StructFlags |= FIR_Struct_StaticSource;
 	if (ToFillClass->Parent == ToFillClass) ToFillClass->Parent = nullptr;
 
-	for (const TPair<int, FFIRStaticFuncReg>& KVFunc : ClassReg->Functions) {
+	for (const TPair<uint64, FFIRStaticFuncReg>& KVFunc : ClassReg->Functions) {
 		const FFIRStaticFuncReg& Func = KVFunc.Value;
 		UFIRFunction* FIRFunc = NewObject<UFIRFunction>(ToFillClass);
 		FIRFunc->InternalName = Func.InternalName;
@@ -162,7 +167,7 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRClass* ToFillC
 		ToFillClass->Functions.Add(FIRFunc);
 	}
 
-	for (const TPair<int, FFIRStaticPropReg>& KVProp : ClassReg->Properties) {
+	for (const TPair<uint64, FFIRStaticPropReg>& KVProp : ClassReg->Properties) {
 		const FFIRStaticPropReg& Prop = KVProp.Value;
 		UFIRProperty* FIRProp = Prop.PropConstructor(ToFillClass);
 		FIRProp->InternalName = Prop.InternalName;
@@ -203,7 +208,7 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRClass* ToFillC
 		ToFillClass->Properties.Add(FIRProp);
 	}
 
-	for (const TPair<int, FFIRStaticSignalReg>& KVSignal : ClassReg->Signals) {
+	for (const TPair<uint64, FFIRStaticSignalReg>& KVSignal : ClassReg->Signals) {
 		const FFIRStaticSignalReg& Signal = KVSignal.Value;
 		UFIRSignal* FIRSignal = NewObject<UFIRSignal>(ToFillClass);
 		FIRSignal->InternalName = Signal.InternalName;
@@ -239,7 +244,7 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRStruct* ToFill
 	if (StructReg->bConstructable) ToFillStruct->StructFlags |= FIR_Struct_Constructable;
 	if (ToFillStruct->Parent == ToFillStruct) ToFillStruct->Parent = nullptr;
 
-	for (const TPair<int, FFIRStaticFuncReg>& KVFunc : StructReg->Functions) {
+	for (const TPair<uint64, FFIRStaticFuncReg>& KVFunc : StructReg->Functions) {
 		const FFIRStaticFuncReg& Func = KVFunc.Value;
 		UFIRFunction* FIRFunc = NewObject<UFIRFunction>(ToFillStruct);
 		FIRFunc->InternalName = Func.InternalName;
@@ -326,7 +331,7 @@ void UFIRSourceStatic::FillData(FFicsItReflectionModule* Ref, UFIRStruct* ToFill
 		ToFillStruct->Functions.Add(FIRFunc);
 	}
 
-	for (const TPair<int, FFIRStaticPropReg>& KVProp : StructReg->Properties) {
+	for (const TPair<uint64, FFIRStaticPropReg>& KVProp : StructReg->Properties) {
 		const FFIRStaticPropReg& Prop = KVProp.Value;
 		UFIRProperty* FIRProp = Prop.PropConstructor(ToFillStruct);
 		FIRProp->InternalName = Prop.InternalName;
