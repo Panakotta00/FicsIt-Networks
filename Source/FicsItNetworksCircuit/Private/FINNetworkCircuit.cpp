@@ -42,28 +42,24 @@ AFINNetworkCircuit* AFINNetworkCircuit::operator+(AFINNetworkCircuit* Circuit) {
 	}
 
 	TSet<UObject*> ToNodes;
-	for (const TSoftObjectPtr<UObject>& ToNode : To->Nodes) {
-		UObject* O = ToNode.Get();
-		if (O) ToNodes.Add(O);
+	for (UObject* O : To->Nodes) {
+		if (IsValid(O)) ToNodes.Add(O);
 	}
-	for (const TSoftObjectPtr<UObject>& Node : From->Nodes) {
-		UObject* Obj = Node.Get();
-		if (!Obj) continue;
+	for (UObject* Obj : From->Nodes) {
+		if (!IsValid(Obj)) continue;
 		IFINNetworkCircuitNode::Execute_SetCircuit(Obj, To);
 		IFINNetworkCircuitNode::Execute_NotifyNetworkUpdate(Obj, 0, ToNodes);
 	}
 
 	TSet<UObject*> FromNodes;
-	for (const TSoftObjectPtr<UObject>& FromNode : From->Nodes) {
-		UObject* O = FromNode.Get();
-		if (O) FromNodes.Add(O);
+	for (UObject* O : From->Nodes) {
+		if (IsValid(O)) FromNodes.Add(O);
 	}
-	for (const TSoftObjectPtr<UObject>& Node : To->Nodes) {
-		UObject* Obj = Node.Get();
-		if (Obj) IFINNetworkCircuitNode::Execute_NotifyNetworkUpdate(Obj, 0, FromNodes);
+	for (UObject* Obj : To->Nodes) {
+		if (IsValid(Obj)) IFINNetworkCircuitNode::Execute_NotifyNetworkUpdate(Obj, 0, FromNodes);
 	}
 
-	for (const TSoftObjectPtr<UObject>& Node : From->Nodes) To->Nodes.AddUnique(Node.Get() );
+	for (UObject* Node : From->Nodes) To->Nodes.AddUnique(IsValid(Node) ? Node : nullptr);
 
 	return To;
 }
@@ -81,9 +77,8 @@ bool AFINNetworkCircuit::HasNode(const TScriptInterface<IFINNetworkCircuitNode>&
 
 TScriptInterface<IFINNetworkComponent> AFINNetworkCircuit::FindComponent(const FGuid& ID, const TScriptInterface<IFINNetworkComponent>& Requester) {
 	FGuid ReqID = (Requester) ? IFINNetworkComponent::Execute_GetID(Requester.GetObject()) : FGuid();
-	for (const TSoftObjectPtr<UObject>& node : Nodes) {
-		UObject* Obj = node.Get();
-		if (Obj && Obj->Implements<UFINNetworkComponent>() && IFINNetworkComponent::Execute_GetID(Obj) == ID && IFINNetworkComponent::Execute_AccessPermitted(Obj, ReqID)) {
+	for (UObject* Obj : Nodes) {
+		if (IsValid(Obj) && Obj->Implements<UFINNetworkComponent>() && IFINNetworkComponent::Execute_GetID(Obj) == ID && IFINNetworkComponent::Execute_AccessPermitted(Obj, ReqID)) {
 			return Obj;
 		}
 	}
@@ -94,9 +89,8 @@ TScriptInterface<IFINNetworkComponent> AFINNetworkCircuit::FindComponent(const F
 TSet<UObject*> AFINNetworkCircuit::FindComponentsByNick(const FString& Nick, const TScriptInterface<IFINNetworkComponent>& Requester) {
 	FGuid ReqID = (Requester) ? IFINNetworkComponent::Execute_GetID(Requester.GetObject()) : FGuid();
 	TSet<UObject*> Comps;
-	for (const TSoftObjectPtr<UObject>& Node : Nodes) {
-		UObject* Obj = Node.Get();
-		if (Obj && Obj->Implements<UFINNetworkComponent>() && IFINNetworkComponent::Execute_HasNick(Obj, Nick) && IFINNetworkComponent::Execute_AccessPermitted(Obj, ReqID)) Comps.Add(Obj);
+	for (UObject* Obj : Nodes) {
+		if (IsValid(Obj) && Obj->Implements<UFINNetworkComponent>() && IFINNetworkComponent::Execute_HasNick(Obj, Nick) && IFINNetworkComponent::Execute_AccessPermitted(Obj, ReqID)) Comps.Add(Obj);
 	}
 
 	return Comps;
@@ -104,9 +98,8 @@ TSet<UObject*> AFINNetworkCircuit::FindComponentsByNick(const FString& Nick, con
 
 TSet<UObject*> AFINNetworkCircuit::GetComponents() {
 	TSet<UObject*> Comps;
-	for (const TSoftObjectPtr<UObject>& Node : Nodes) {
-		UObject* Obj = Node.Get();
-		if (Obj && Obj->Implements<UFINNetworkComponent>()) Comps.Add(Obj);
+	for (UObject* Obj : Nodes) {
+		if (IsValid(Obj) && Obj->Implements<UFINNetworkComponent>()) Comps.Add(Obj);
 	}
 	return Comps;
 }
@@ -128,23 +121,21 @@ void AFINNetworkCircuit::DisconnectNodes(UObject* WorldContext, const TScriptInt
 		CircuitB->Recalculate(B);
 
 		TSet<UObject*> NodesA;
-		for (const TSoftObjectPtr<UObject>& Node : CircuitA->Nodes) {
-			UObject* Obj = Node.Get();
-			if (Obj) NodesA.Add(Obj);
+		for (UObject* Obj : CircuitA->Nodes) {
+			if (IsValid(Obj)) NodesA.Add(Obj);
 		}
 		TSet<UObject*> NodesB;
-		for (const TSoftObjectPtr<UObject>& Node : CircuitB->Nodes) {
-			UObject* Obj = Node.Get();
-			if (Obj) NodesB.Add(Obj);
+		for (UObject* Obj : CircuitB->Nodes) {
+			if (IsValid(Obj)) NodesB.Add(Obj);
 		}
 
-		for (const TSoftObjectPtr<UObject>& Node : CircuitB->Nodes) {
-			if (!Node) continue;
-			IFINNetworkCircuitNode::Execute_NotifyNetworkUpdate(Node.Get(), 1, NodesA);
+		for (UObject* Node : CircuitB->Nodes) {
+			if (!IsValid(Node)) continue;
+			IFINNetworkCircuitNode::Execute_NotifyNetworkUpdate(Node, 1, NodesA);
 		}
-		for (const TSoftObjectPtr<UObject>& Node : CircuitA->Nodes) {
-			if (!Node) continue;
-			IFINNetworkCircuitNode::Execute_NotifyNetworkUpdate(Node.Get(), 1, NodesB);
+		for (UObject* Node : CircuitA->Nodes) {
+			if (!IsValid(Node)) continue;
+			IFINNetworkCircuitNode::Execute_NotifyNetworkUpdate(Node, 1, NodesB);
 		}
 	}
 }
