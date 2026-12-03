@@ -60,7 +60,7 @@ struct FICSITNETWORKSCOMPUTER_API FFINGPUT2DrawContext {
 
 	UObject* WorldContext = nullptr;
 	const FFINGPUT2WidgetStyle* Style = nullptr;
-	FFINGPUT2TextCache* TextCache = nullptr;
+	TSharedPtr<FFINGPUT2TextCache> TextCache;
 	TArray<FGeometry> GeometryStack;
 	TArray<FSlateClippingZone> ClippingStack;
 

@@ -281,7 +281,7 @@ FVector2D SFINGPUT2Widget::ComputeDesiredSize(float LayoutScaleMultiplier) const
 
 int32 SFINGPUT2Widget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const {
 	FFINGPUT2DrawContext Context(WorldContext, Style);
-	Context.TextCache = TextCache.Get();
+	Context.TextCache = TextCache;
 	Context.GeometryStack.Add(AllottedGeometry);
 	TextCache->BeginPaint();
 	for (const FFIRInstancedStruct& DrawCallBase : DrawCalls.Get()) {
