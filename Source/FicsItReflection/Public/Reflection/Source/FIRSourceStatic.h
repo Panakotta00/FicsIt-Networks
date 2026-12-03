@@ -1,26 +1,16 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/StringView.h"
 #include "FIRSource.h"
 #include "FIRSourceStatic.generated.h"
-
-/**
- * FNV-1a hash of a string, used to make static registration IDs unique across source files.
- */
-constexpr uint32 FIRStaticFileHash(const char* Str) {
-	uint32 Hash = 2166136261u;
-	for (; *Str; ++Str) {
-		Hash = (Hash ^ (uint8)*Str) * 16777619u;
-	}
-	return Hash;
-}
 
 /**
  * Creates an ID for a statically registered function, property or signal.
  * __COUNTER__ alone is only unique within one source file (or unity blob), but a type can be
  * extended in several files (ExtendClass), so the hash of the file name goes into the upper 32 bits.
  */
-#define FIR_STATIC_ID() ((((uint64)FIRStaticFileHash(__FILE__)) << 32) | (uint64)(uint32)(__COUNTER__))
+#define FIR_STATIC_ID() ((((uint64)GetTypeHash(FAnsiStringView(__FILE__))) << 32) | (uint64)(uint32)(__COUNTER__))
 
 struct FICSITREFLECTION_API FFIRStaticFuncParamReg {
 	FString InternalName;
