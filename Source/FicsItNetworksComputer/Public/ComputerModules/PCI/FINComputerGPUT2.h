@@ -328,7 +328,9 @@ DECLARE_DELEGATE_ThreeParams(FFINGPUT2KeyEvent, uint32, uint32, int);
 DECLARE_DELEGATE_TwoParams(FFINGPUT2KeyCharEvent, TCHAR, int);
 
 class FICSITNETWORKSCOMPUTER_API SFINGPUT2Widget : public SLeafWidget {
-	SLATE_BEGIN_ARGS(SFINGPUT2Widget) {}
+	SLATE_BEGIN_ARGS(SFINGPUT2Widget) {
+			_Clipping = EWidgetClipping::ClipToBounds;
+		}
 		SLATE_STYLE_ARGUMENT(FFINGPUT2WidgetStyle, Style)
 		
 		SLATE_ATTRIBUTE(TArray<FFIRInstancedStruct>, DrawCalls)

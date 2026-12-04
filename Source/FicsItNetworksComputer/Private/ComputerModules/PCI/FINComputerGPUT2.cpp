@@ -47,7 +47,7 @@ int32 FFINGPUT2DC_PushClipPolygon::OnPaint(FFINGPUT2DrawContext& Context, const 
 }
 
 int32 FFINGPUT2DC_PopClip::OnPaint(FFINGPUT2DrawContext& Context, const FPaintArgs& Args, const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const {
-	if (Context.GeometryStack.Num() > 0) {
+	if (Context.ClippingStack.Num() > 0) {
 		Context.ClippingStack.Pop();
 		OutDrawElements.PopClip();
 	}
@@ -172,6 +172,9 @@ int32 SFINGPUT2Widget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	for (const FFIRInstancedStruct& DrawCallBase : DrawCalls.Get()) {
 		FFINGPUT2DrawCall* DrawCall = DrawCallBase.GetPtr<FFINGPUT2DrawCall>();
 		if (DrawCall) LayerId = DrawCall->OnPaint(Context, Args, Context.GeometryStack.Last(), OutDrawElements, LayerId, InWidgetStyle);
+	}
+	for (int32 i = 0; i < Context.ClippingStack.Num(); ++i) {
+		OutDrawElements.PopClip();
 	}
 	return LayerId;
 }
