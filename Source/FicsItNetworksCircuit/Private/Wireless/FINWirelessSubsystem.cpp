@@ -148,6 +148,9 @@ void AFINWirelessSubsystem::BeginPlay() {
 	Super::BeginPlay();
 
 	UE_LOG(LogFicsItNetworksCircuit, Display, TEXT("Wireless Subsystem started"));
+
+	// Towers and access points loaded before the subsystem existed skipped their recalculation
+	RecalculateWirelessConnections();
 }
 
 void AFINWirelessSubsystem::CacheTowersAndAccessPoints() {
