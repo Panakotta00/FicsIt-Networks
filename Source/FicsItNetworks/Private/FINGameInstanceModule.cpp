@@ -11,10 +11,14 @@
 #include "FGOptionInterface.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
+#include "Sound/SoundSubmix.h"
 
 namespace {
 	/** Option of the game's master volume (0 to 1), a Wwise RTPC */
 	const FString MasterVolumeOption = TEXT("RTPC.Menu_Volume_Master");
+
+	/** Submix of all FIN sounds, set as submix in every FIN sound asset */
+	const TSoftObjectPtr<USoundSubmix> SoundSubmixPath(FSoftObjectPath(TEXT("/FicsItNetworks/Audio/SMX_FIN.SMX_FIN")));
 }
 
 UFINGameInstanceModule::UFINGameInstanceModule() {}
@@ -34,6 +38,7 @@ void UFINGameInstanceModule::DispatchLifecycleEvent(ELifecyclePhase Phase) {
 		// The game's option update events never fired for this option in game, so the value gets polled.
 		// The options and the audio device also don't exist yet while the game instance initializes.
 		if (!IsRunningDedicatedServer()) {
+			SoundSubmix = GetSoundSubmix();
 			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) {
 				UpdateMasterVolume();
 				return true;
@@ -44,10 +49,14 @@ void UFINGameInstanceModule::DispatchLifecycleEvent(ELifecyclePhase Phase) {
 	}
 }
 
+USoundSubmix* UFINGameInstanceModule::GetSoundSubmix() {
+	return SoundSubmixPath.LoadSynchronous();
+}
+
 void UFINGameInstanceModule::UpdateMasterVolume() {
 	TScriptInterface<IFGOptionInterface> Options = UFGGameUserSettings::GetOptionInterface();
 	FAudioDeviceHandle AudioDevice = GEngine ? GEngine->GetMainAudioDevice() : FAudioDeviceHandle();
-	if (!Options || !AudioDevice.IsValid()) return;
+	if (!Options || !AudioDevice.IsValid() || !SoundSubmix) return;
 
 	float Volume;
 	const FVariant Value = Options->GetOptionValue(MasterVolumeOption, FVariant());
@@ -59,12 +68,11 @@ void UFINGameInstanceModule::UpdateMasterVolume() {
 	}
 	Volume = FMath::Clamp(Volume, 0.f, 1.f);
 
-	// Applied to the main submix, all Unreal audio passes through it. The transient primary volume of the audio device
-	// would be simpler, but the engine resets it on every map load and camera fade.
-	// Applied every time, the submix may not exist yet the first time, and it is only a cheap audio thread command.
-	AudioDevice->SetSubmixOutputVolume(&AudioDevice->GetMainSubmixObject(), Volume);
+	// Applied to the FIN submix only, the main submix would also change the Unreal audio of other mods.
+	// Applied every time, the submix only exists in the audio device once it got registered, and it is only a cheap audio thread command.
+	AudioDevice->SetSubmixOutputVolume(SoundSubmix, Volume);
 	if (Volume != AppliedMasterVolume) {
 		AppliedMasterVolume = Volume;
-		UE_LOG(LogFicsItNetworks, Display, TEXT("Applied master volume %.2f to Unreal audio."), Volume);
+		UE_LOG(LogFicsItNetworks, Display, TEXT("Applied master volume %.2f to FIN sounds."), Volume);
 	}
 }
