@@ -1,7 +1,7 @@
 ﻿#include "FileSystemSerializationInfo.h"
 
 #include "FicsItFileSystem.h"
-#include "FileSystemException.h"
+#include "FicsItFileSystem/FileSystemException.h"
 
 bool FFileSystemSerializationInfo::Serialize(FArchive& Ar) {
 	Ar << Mounts;
@@ -15,10 +15,11 @@ FArchive& operator<<(FArchive& Ar, FFileSystemSerializationInfo& Info) {
 
 namespace CodersFileSystem {
 	#undef CheckKeepDisk
+	// Must not return early: the archive has to be read completely even if the disk content is kept,
+	// otherwise the remaining data stays unread and the whole item (e.g. the drive) fails to load.
 	#define CheckKeepDisk(Condition) \
 	if (bIsLoading && KeepDisk == -1) { \
 		if (Condition) KeepDisk = AskForDiskOrSave(Name); \
-		if (KeepDisk == FIFS_KEEP_CHANGES) return; \
 	}
 
 	void SerializePath(TSharedRef<Device> SerializeDevice, FStructuredArchive::FRecord Record, Path Path, FString Name, int& KeepDisk, const TFunction<int(FString)>& AskForDiskOrSave) {
@@ -33,8 +34,11 @@ namespace CodersFileSystem {
 			childIterator = childs.begin();
 			ChildNodeNum = childs.size();
 		}
-		FStructuredArchive::FArray ChildNodes = Record.EnterArray(SA_FIELD_NAME(TEXT("ChildNodes")), ChildNodeNum);
-		std::unordered_set<std::string> DiskChilds = SerializeDevice->children(Path);
+		FStructuredArchive::FArray ChildNodes = Record.EnterArray(TEXT("ChildNodes"), ChildNodeNum);
+		std::unordered_set<std::string> DiskChilds;
+		if (KeepDisk != FIFS_KEEP_CHANGES) {
+			DiskChilds = SerializeDevice->children(Path);
+		}
 		CheckKeepDisk(DiskChilds.size() != ChildNodeNum);
 		if (KeepDisk == FIFS_OVERRIDE_CHANGES) {
 			for (std::string DiskChild : DiskChilds) {
@@ -49,7 +53,7 @@ namespace CodersFileSystem {
 			if (Record.GetUnderlyingArchive().IsSaving()) {
 				UChildName = UTF8_TO_TCHAR((childIterator++)->c_str());
 			}
-			Child.EnterField(SA_FIELD_NAME(TEXT("Name"))) << UChildName;
+			Child.EnterField(TEXT("Name")) << UChildName;
 			std::string stdChildName = TCHAR_TO_UTF8(*UChildName);
 
 			CheckKeepDisk(DiskChilds.find(stdChildName) == DiskChilds.end())
@@ -62,18 +66,20 @@ namespace CodersFileSystem {
 				DiskChilds.erase(stdChildName);
 			}
 
-			TOptional<FileType> ChildType = SerializeDevice->fileType(Path / stdChildName);
 			int Type = 0;
-			if (*ChildType == File_Regular) Type = 1;
-			if (*ChildType == File_Directory) Type = 2;
-			Child.EnterField(SA_FIELD_NAME(TEXT("Type"))) << Type;
+			if (Record.GetUnderlyingArchive().IsSaving()) {
+				TOptional<FileType> ChildType = SerializeDevice->fileType(Path / stdChildName);
+				if (*ChildType == File_Regular) Type = 1;
+				if (*ChildType == File_Directory) Type = 2;
+			}
+			Child.EnterField(TEXT("Type")) << Type;
 			TOptional<FileType> existingType = SerializeDevice->fileType(Path / stdChildName);
 			if (Type == 1) {
 				CheckKeepDisk(!existingType.IsSet() || *existingType != File_Regular)
 				if (KeepDisk == FIFS_OVERRIDE_CHANGES) {
 					SerializeDevice->remove(Path / stdChildName, true);
 				}
-				FStructuredArchive::FSlot Content = Child.EnterField(SA_FIELD_NAME(TEXT("FileContent")));
+				FStructuredArchive::FSlot Content = Child.EnterField(TEXT("FileContent"));
 				if (Record.GetUnderlyingArchive().IsLoading()) {
 					std::string diskData;
 					if (KeepDisk == -1) diskData = CodersFileSystem::FileStream::readAll(SerializeDevice->open(Path / stdChildName, CodersFileSystem::INPUT | CodersFileSystem::BINARY).ToSharedRef());
@@ -102,9 +108,10 @@ namespace CodersFileSystem {
 				if (KeepDisk == FIFS_OVERRIDE_CHANGES) {
 					SerializeDevice->remove(Path / stdChildName, true);
 				}
-				SerializeDevice->createDir(Path / stdChildName);
+				if (KeepDisk != FIFS_KEEP_CHANGES) {
+					SerializeDevice->createDir(Path / stdChildName);
+				}
 				SerializePath(SerializeDevice, Child, Path / stdChildName, Name, KeepDisk, AskForDiskOrSave);
-				if (KeepDisk == 1) return;
 			}
 		}
 	}

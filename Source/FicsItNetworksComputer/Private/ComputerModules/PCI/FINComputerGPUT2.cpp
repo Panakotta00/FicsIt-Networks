@@ -3,12 +3,114 @@
 #include "FGPlayerController.h"
 #include "FINComputerRCO.h"
 #include "FINMediaSubsystem.h"
-#include "SlateApplication.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Engine/ActorChannel.h"
 #include "Engine/NetConnection.h"
+#include "FIRException.h"
+#include "Fonts/FontCache.h"
 #include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 
 const FName FFINGPUT2WidgetStyle::TypeName(TEXT("FFINGPUT2WidgetStyle"));
+
+/**
+ * Slate rasterizes text at the layout scale and rounds every glyph advance to whole pixels at that scale,
+ * while measureText measures at scale 1. So at other layout scales (pushLayout, scale boxes, DPI scaling)
+ * the drawn text got shorter or longer than measured.
+ * The text is still shaped at the layout scale so the glyphs stay sharp, but every glyph is placed where it is at scale 1,
+ * rounded to whole pixels at the layout scale. So the drawn width matches measureText within half a pixel.
+ * Shaped lines are kept as long as the text gets drawn in every paint.
+ */
+struct FFINGPUT2TextCache {
+	struct FKey {
+		FString Text;
+		float Size;
+		bool bMonospace;
+		float Scale;
+
+		bool operator==(const FKey& Other) const {
+			return Text == Other.Text && Size == Other.Size && bMonospace == Other.bMonospace && Scale == Other.Scale;
+		}
+
+		friend uint32 GetTypeHash(const FKey& Key) {
+			return HashCombine(HashCombine(GetTypeHash(Key.Text), GetTypeHash(Key.Size)), HashCombine(GetTypeHash(Key.bMonospace), GetTypeHash(Key.Scale)));
+		}
+	};
+
+	struct FLines {
+		TArray<FShapedGlyphSequencePtr> Lines;
+		uint16 LineHeight = 0;
+
+		bool IsDirty() const {
+			for (const FShapedGlyphSequencePtr& Line : Lines) {
+				if (Line && Line->IsDirty()) return true;
+			}
+			return false;
+		}
+	};
+
+	TMap<FKey, FLines> PreviousPaint;
+	TMap<FKey, FLines> CurrentPaint;
+
+	void BeginPaint() {
+		PreviousPaint = MoveTemp(CurrentPaint);
+		CurrentPaint.Reset();
+	}
+
+	const FLines& FindOrShape(const FString& Text, const FSlateFontInfo& Font, bool bMonospace, float Scale) {
+		FKey Key{Text, Font.Size, bMonospace, Scale};
+		if (const FLines* Lines = CurrentPaint.Find(Key)) return *Lines;
+
+		FLines* Previous = PreviousPaint.Find(Key);
+		if (Previous && !Previous->IsDirty()) return CurrentPaint.Add(MoveTemp(Key), MoveTemp(*Previous));
+
+		FSlateFontCache& FontCache = FSlateApplication::Get().GetRenderer()->GetFontCache().Get();
+		FLines Lines;
+		Lines.LineHeight = FontCache.GetCharacterList(Font, 1.0f).GetMaxHeight();
+		int32 LineStart = 0;
+		for (int32 i = 0; i <= Text.Len(); ++i) {
+			if (i == Text.Len() || Text[i] == '\n') {
+				Lines.Lines.Add(ShapeLine(FontCache, Text, LineStart, i - LineStart, Font, Scale));
+				LineStart = i + 1;
+			}
+		}
+		return CurrentPaint.Add(MoveTemp(Key), MoveTemp(Lines));
+	}
+
+	static FShapedGlyphSequencePtr ShapeLine(FSlateFontCache& FontCache, const FString& Text, int32 Start, int32 Len, const FSlateFontInfo& Font, float Scale) {
+		if (Len <= 0) return nullptr;
+
+		FShapedGlyphSequenceRef Shaped = FontCache.ShapeUnidirectionalText(*Text, Start, Len, Font, Scale, TextBiDi::ETextDirection::LeftToRight, ETextShapingMethod::KerningOnly);
+		TArray<FShapedGlyphEntry> Glyphs = Shaped->GetGlyphsToRender();
+		if (Glyphs.IsEmpty()) return nullptr;
+
+		// Start of every character at scale 1, the same way FSlateFontMeasure measures
+		FCharacterList& CharacterList = FontCache.GetCharacterList(Font, 1.0f);
+		TArray<int32> CharStart;
+		CharStart.SetNumUninitialized(Len + 1);
+		int32 X = 0;
+		TOptional<FCharacterEntry> Previous;
+		for (int32 i = 0; i < Len; ++i) {
+			// copy the entry, getting another character can invalidate the reference
+			const FCharacterEntry Entry = CharacterList.GetCharacter(Text[Start + i], Font.FontFallback);
+			if (Previous) X += CharacterList.GetKerning(*Previous, Entry);
+			CharStart[i] = X;
+			X += Entry.XAdvance;
+			Previous = Entry;
+		}
+		CharStart[Len] = X;
+
+		auto ToPixels = [&](int32 SourceIndex) {
+			return FMath::RoundToInt32(CharStart[FMath::Clamp(SourceIndex - Start, 0, Len)] * Scale);
+		};
+		for (int32 i = 0; i < Glyphs.Num(); ++i) {
+			const int32 NextPixel = i + 1 < Glyphs.Num() ? ToPixels(Glyphs[i + 1].SourceIndex) : ToPixels(Start + Len);
+			Glyphs[i].XAdvance = static_cast<int16>(NextPixel - ToPixels(Glyphs[i].SourceIndex));
+		}
+
+		return MakeShared<FShapedGlyphSequence>(MoveTemp(Glyphs), Shaped->GetTextBaseline(), Shaped->GetMaxTextHeight(), Shaped->GetFontMaterial(), Shaped->IsMaterialStencil(), Shaped->GetFontOutlineSettings(), FShapedGlyphSequence::FSourceTextRange(Start, Len));
+	}
+};
 
 int32 FFINGPUT2DC_PushTransform::OnPaint(FFINGPUT2DrawContext& Context, const FPaintArgs& Args, const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const {
 	FSlateRenderTransform Transform = FSlateRenderTransform(TScale2<float>(Scale.X, Scale.Y), Translation);
@@ -26,7 +128,7 @@ int32 FFINGPUT2DC_PushLayout::OnPaint(FFINGPUT2DrawContext& Context, const FPain
 
 int32 FFINGPUT2DC_PopGeometry::OnPaint(FFINGPUT2DrawContext& Context, const FPaintArgs& Args, const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const {
 	if (Context.GeometryStack.Num() > 1) { // Needs to be 1 as there has to be at least one Geometry in the stack, that is the whole Widgets Geometry
-		Context.GeometryStack.Pop(false);
+		Context.GeometryStack.Pop(EAllowShrinking::No);
 	}
 	return LayerId;
 }
@@ -61,8 +163,19 @@ int32 FFINGPUT2DC_Lines::OnPaint(FFINGPUT2DrawContext& Context, const FPaintArgs
 int32 FFINGPUT2DC_Text::OnPaint(FFINGPUT2DrawContext& Context, const FPaintArgs& Args, const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const {
 	FSlateFontInfo Font = bUseMonospace ? Context.Style->MonospaceText : Context.Style->NormalText;
 	Font.Size = Size;
-	FSlateDrawElement::MakeText(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(Position)), Text, Font, ESlateDrawEffect::None, Color);
-	return LayerId;
+	const float Scale = AllottedGeometry.GetAccumulatedLayoutTransform().GetScale();
+	if (!Context.TextCache || FMath::IsNearlyEqual(Scale, 1.0f)) {
+		FSlateDrawElement::MakeText(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(Position)), Text, Font, ESlateDrawEffect::None, Color);
+		return LayerId;
+	}
+
+	const FFINGPUT2TextCache::FLines& Lines = Context.TextCache->FindOrShape(Text, Font, bUseMonospace, Scale);
+	for (int32 i = 0; i < Lines.Lines.Num(); ++i) {
+		if (!Lines.Lines[i]) continue;
+		const FVector2D LinePosition = Position + FVector2D(0, i * Lines.LineHeight);
+		FSlateDrawElement::MakeShapedText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(LinePosition)), Lines.Lines[i].ToSharedRef(), ESlateDrawEffect::None, Color, Font.OutlineSettings.OutlineColor);
+	}
+	return LayerId + 1;
 }
 
 int32 FFINGPUT2DC_Spline::OnPaint(FFINGPUT2DrawContext& Context, const FPaintArgs& Args, const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const {
@@ -79,7 +192,9 @@ int32 FFINGPUT2DC_Box::OnPaint(FFINGPUT2DrawContext& Context, const FPaintArgs& 
 	FSlateBrush Brush = Context.Style->FilledBox;
 
 	if (!Image.IsEmpty()) {
-		UObject* Texture = AFINMediaSubsystem::GetMediaSubsystem(Context.WorldContext)->GetOrLoadTexture(Image);
+		AFINMediaSubsystem* MediaSubsystem = AFINMediaSubsystem::GetMediaSubsystem(Context.WorldContext);
+		if (!MediaSubsystem) return LayerId;
+		UObject* Texture = MediaSubsystem->GetOrLoadTexture(Image);
 		if (!Texture) return LayerId;
 		Brush.SetResourceObject(Texture);
 	}
@@ -148,6 +263,7 @@ void SFINGPUT2Widget::Construct(const FArguments& InArgs, UObject* InWorldContex
 	WorldContext = InWorldContext;
 	Style = InArgs._Style;
 	DrawCalls = InArgs._DrawCalls;
+	TextCache = MakeShared<FFINGPUT2TextCache>();
 	OnMouseDownEvent = InArgs._OnMouseDown;
 	OnMouseUpEvent = InArgs._OnMouseUp;
 	OnMouseMoveEvent = InArgs._OnMouseMove;
@@ -165,7 +281,9 @@ FVector2D SFINGPUT2Widget::ComputeDesiredSize(float LayoutScaleMultiplier) const
 
 int32 SFINGPUT2Widget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const {
 	FFINGPUT2DrawContext Context(WorldContext, Style);
+	Context.TextCache = TextCache;
 	Context.GeometryStack.Add(AllottedGeometry);
+	TextCache->BeginPaint();
 	for (const FFIRInstancedStruct& DrawCallBase : DrawCalls.Get()) {
 		FFINGPUT2DrawCall* DrawCall = DrawCallBase.GetPtr<FFINGPUT2DrawCall>();
 		if (DrawCall) LayerId = DrawCall->OnPaint(Context, Args, Context.GeometryStack.Last(), OutDrawElements, LayerId, InWidgetStyle);
@@ -359,35 +477,88 @@ void AFINComputerGPUT2::netFunc_drawRect(FVector2D position, FVector2D size, FLi
 	BackBufferDrawCalls.Add(FFINGPUT2DC_Box(position, size, rotation, color.QuantizeRound(), image));
 }
 
+namespace {
+	// Dedicated servers have no Slate application and are built without FreeType (WITH_FREETYPE=0 in SlateCore.Build.cs),
+	// so Slate can't measure text there. The monospace font is measured manually instead,
+	// using the metrics of FiraCode (the GPU T2 monospace font) and the same rounding FreeType applies on clients.
+	constexpr double FINMonospaceUnitsPerEm = 1950.0;
+	constexpr double FINMonospaceAdvance = 1200.0;
+	constexpr double FINMonospaceHeight = 2400.0; // ascender 1800 - descender -600
+	constexpr double FINMonospaceBaseline = -600.0;
+
+	TSharedPtr<FSlateFontMeasure> GetFontMeasure() {
+		if (!FSlateApplication::IsInitialized()) return nullptr;
+		FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
+		if (!Renderer) return nullptr;
+		return Renderer->GetFontMeasureService();
+	}
+
+	int64 GetMonospaceMetric(int64 Size, double Units) {
+		// Slate renders fonts at 96 DPI, FreeType rounds to whole pixels per em and then rounds the scaled metric
+		const int64 PixelsPerEm = FMath::RoundToInt64(FMath::Max<int64>(Size, 0) * 96.0 / 72.0);
+		return FMath::RoundToInt64(PixelsPerEm * Units / FINMonospaceUnitsPerEm);
+	}
+
+	FVector2D MeasureMonospaceText(const FString& Text, int64 Size) {
+		int32 Lines = 1;
+		int32 LineLength = 0;
+		int32 MaxLineLength = 0;
+		for (TCHAR Char : Text) {
+			if (Char == '\n') {
+				Lines++;
+				LineLength = 0;
+			} else {
+				MaxLineLength = FMath::Max(MaxLineLength, ++LineLength);
+			}
+		}
+		return FVector2D(MaxLineLength * GetMonospaceMetric(Size, FINMonospaceAdvance), Lines * GetMonospaceMetric(Size, FINMonospaceHeight));
+	}
+
+	void CheckMonospaceOnly(bool bMonospace) {
+		if (!bMonospace) throw FFIRException(TEXT("Measuring the non-monospace font is not available on dedicated servers"));
+	}
+
+	FVector2D MeasureText(const TSharedPtr<FSlateFontMeasure>& Measure, const FFINGPUT2WidgetStyle& Style, const FString& Text, int64 Size, bool bMonospace) {
+		if (!Measure) {
+			CheckMonospaceOnly(bMonospace);
+			return MeasureMonospaceText(Text, Size);
+		}
+		FSlateFontInfo Font = bMonospace ? Style.MonospaceText : Style.NormalText;
+		Font.Size = Size;
+		return Measure->Measure(Text, Font);
+	}
+
+	int64 GetFontHeight(const TSharedPtr<FSlateFontMeasure>& Measure, const FFINGPUT2WidgetStyle& Style, int64 Size, bool bMonospace) {
+		if (!Measure) {
+			CheckMonospaceOnly(bMonospace);
+			return GetMonospaceMetric(Size, FINMonospaceHeight);
+		}
+		FSlateFontInfo Font = bMonospace ? Style.MonospaceText : Style.NormalText;
+		Font.Size = Size;
+		return Measure->GetMaxCharacterHeight(Font);
+	}
+
+	int64 GetFontBaseline(const TSharedPtr<FSlateFontMeasure>& Measure, const FFINGPUT2WidgetStyle& Style, int64 Size, bool bMonospace) {
+		if (!Measure) {
+			CheckMonospaceOnly(bMonospace);
+			return GetMonospaceMetric(Size, FINMonospaceBaseline);
+		}
+		FSlateFontInfo Font = bMonospace ? Style.MonospaceText : Style.NormalText;
+		Font.Size = Size;
+		return Measure->GetBaseline(Font);
+	}
+}
+
 FVector2D AFINComputerGPUT2::netFunc_measureText(FString text, int64 size, bool bMonospace) {
-	FSlateFontInfo Font = bMonospace ? Style.MonospaceText : Style.NormalText;
-	Font.Size = size;
-
-	/*TSharedRef<ISlateFontAtlasFactory> AtlasFactory = FModuleManager::Get().LoadModuleChecked<ISlateNullRendererModule>("SlateNullRenderer").CreateSlateFontAtlasFactory();
-	TSharedRef<FSlateFontCache> Cache = MakeShared<FSlateFontCache>(AtlasFactory, ESlateTextureAtlasThreadId::Unknown);
-	TSharedRef<FSlateFontMeasure> Measure = FSlateFontMeasure::Create(Cache);*/
-
-	TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	
-	return Measure->Measure(text, Font);
+	return MeasureText(GetFontMeasure(), Style, text, size, bMonospace);
 }
 
 int64 AFINComputerGPUT2::netFunc_getFontHeight(int64 size, bool bMonospace) {
-	FSlateFontInfo Font = bMonospace ? Style.MonospaceText : Style.NormalText;
-	Font.Size = size;
-
-	TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-
-	return Measure->GetMaxCharacterHeight(Font);
+	return GetFontHeight(GetFontMeasure(), Style, size, bMonospace);
 }
 
 int64 AFINComputerGPUT2::netFunc_getFontBaseline(int64 size, bool bMonospace) {
-	FSlateFontInfo Font = bMonospace ? Style.MonospaceText : Style.NormalText;
-	Font.Size = size;
-	
-	TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-
-	return Measure->GetBaseline(Font);
+	return GetFontBaseline(GetFontMeasure(), Style, size, bMonospace);
 }
 
 TArray<FVector2D> AFINComputerGPUT2::netFunc_measureTextBatch(TArray<FString> text, TArray<int64> size, TArray<bool> bMonospace) {
@@ -396,15 +567,10 @@ TArray<FVector2D> AFINComputerGPUT2::netFunc_measureTextBatch(TArray<FString> te
 	TArray<FVector2D> results;
 	results.Reserve(n);
 
-	FSlateFontInfo MonospaceText = Style.MonospaceText;
-	FSlateFontInfo NormalText = Style.NormalText;
-
-	TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	TSharedPtr<FSlateFontMeasure> Measure = GetFontMeasure();
 
 	for (size_t i = 0; i < n; i++) {
-		auto& Font = bMonospace[i] ? MonospaceText : NormalText;
-		Font.Size = size[i];
-		results.Add(Measure->Measure(text[i], Font));
+		results.Add(MeasureText(Measure, Style, text[i], size[i], bMonospace[i]));
 	}
 
 	return results;
@@ -416,15 +582,10 @@ TArray<int64> AFINComputerGPUT2::netFunc_getFontHeightBatch(TArray<int64> size, 
 	TArray<int64> results;
 	results.Reserve(n);
 
-	FSlateFontInfo MonospaceText = Style.MonospaceText;
-	FSlateFontInfo NormalText = Style.NormalText;
-
-	TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	TSharedPtr<FSlateFontMeasure> Measure = GetFontMeasure();
 
 	for (size_t i = 0; i < n; i++) {
-		auto& Font = bMonospace[i] ? MonospaceText : NormalText;
-		Font.Size = size[i];
-		results.Add(Measure->GetMaxCharacterHeight(Font));
+		results.Add(GetFontHeight(Measure, Style, size[i], bMonospace[i]));
 	}
 
 	return results;
@@ -436,29 +597,14 @@ TArray<int64> AFINComputerGPUT2::netFunc_getFontBaselineBatch(TArray<int64> size
 	TArray<int64> results;
 	results.Reserve(n);
 
-	FSlateFontInfo MonospaceText = Style.MonospaceText;
-	FSlateFontInfo NormalText = Style.NormalText;
-
-	TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	TSharedPtr<FSlateFontMeasure> Measure = GetFontMeasure();
 
 	for (size_t i = 0; i < n; i++) {
-		auto& Font = bMonospace[i] ? MonospaceText : NormalText;
-		Font.Size = size[i];
-		results.Add(Measure->GetBaseline(Font));
+		results.Add(GetFontBaseline(Measure, Style, size[i], bMonospace[i]));
 	}
 
 	return results;
 }
-
-void AFINComputerGPUT2::netSig_OnMouseDown_Implementation(FVector2D position, int modifiers) {}
-void AFINComputerGPUT2::netSig_OnMouseUp_Implementation(FVector2D position, int modifiers) {}
-void AFINComputerGPUT2::netSig_OnMouseMove_Implementation(FVector2D position, int modifiers) {}
-void AFINComputerGPUT2::netSig_OnMouseWheel_Implementation(FVector2D position, float wheelDelta, int modifiers) {}
-void AFINComputerGPUT2::netSig_OnKeyDown_Implementation(int64 c, int64 code, int modifiers) {}
-void AFINComputerGPUT2::netSig_OnKeyUp_Implementation(int64 c, int64 code, int modifiers) {}
-void AFINComputerGPUT2::netSig_OnKeyChar_Implementation(const FString& c, int modifiers) {}
-void AFINComputerGPUT2::netSig_OnMouseEnter_Implementation(FVector2D position, int modifiers) {}
-void AFINComputerGPUT2::netSig_OnMouseLeave_Implementation(FVector2D position, int modifiers) {}
 
 void AFINComputerGPUT2::Client_CleanDrawCalls_Implementation() {
 	if (HasAuthority()) return;

@@ -52,12 +52,15 @@ enum EFINGPUT2DrawCallType {
 	FIN_GPUT2_DC_TEXT,
 };
 
+struct FFINGPUT2TextCache;
+
 USTRUCT()
 struct FICSITNETWORKSCOMPUTER_API FFINGPUT2DrawContext {
 	GENERATED_BODY()
 
 	UObject* WorldContext = nullptr;
 	const FFINGPUT2WidgetStyle* Style = nullptr;
+	TSharedPtr<FFINGPUT2TextCache> TextCache;
 	TArray<FGeometry> GeometryStack;
 	TArray<FSlateClippingZone> ClippingStack;
 
@@ -368,7 +371,8 @@ private:
 	const FFINGPUT2WidgetStyle* Style = nullptr;
 	
 	TAttribute<TArray<FFIRInstancedStruct>> DrawCalls;
-	
+	TSharedPtr<FFINGPUT2TextCache> TextCache;
+
 	FFINGPUT2CursorEvent OnMouseDownEvent;
 	FFINGPUT2CursorEvent OnMouseUpEvent;
 	FFINGPUT2CursorEvent OnMouseMoveEvent;
@@ -657,7 +661,7 @@ public:
 	void netFuncMeta_measureText(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
 		InternalName = "measureText";
 		DisplayName = FText::FromString("Measure Text");
-		Description = FText::FromString("Measures dimensions that a text will take when rendered. Respects selected font and font size. Does not take into account any transforms pushed onto a transform stack.");
+		Description = FText::FromString("Measures dimensions that a text will take when rendered. Respects selected font and font size. Does not take into account any transforms pushed onto a transform stack. On dedicated servers only the monospace font can be measured.");
 		ParameterInternalNames.Add("text");
 		ParameterDisplayNames.Add(FText::FromString("Text"));
 		ParameterDescriptions.Add(FText::FromString("Text to measure."));
@@ -676,7 +680,7 @@ public:
 	void netFuncMeta_getFontHeight(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
 		InternalName = "getFontHeight";
 		DisplayName = FText::FromString("Get Font Height");
-		Description = FText::FromString("Get height of a tallest glyph in a font, in pixels. When measuring text, its height is always equal to font height multiplied by number of text lines.");
+		Description = FText::FromString("Get height of a tallest glyph in a font, in pixels. When measuring text, its height is always equal to font height multiplied by number of text lines. On dedicated servers only the monospace font can be measured.");
 		ParameterInternalNames.Add("size");
 		ParameterDisplayNames.Add(FText::FromString("Size"));
 		ParameterDescriptions.Add(FText::FromString("Font size in points."));
@@ -692,7 +696,7 @@ public:
 	void netFuncMeta_getFontBaseline(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
 		InternalName = "getFontBaseline";
 		DisplayName = FText::FromString("Get Font Baseline");
-		Description = FText::FromString("Get offset from the bottom of the font height to the baseline.");
+		Description = FText::FromString("Get offset from the bottom of the font height to the baseline. On dedicated servers only the monospace font can be measured.");
 		ParameterInternalNames.Add("size");
 		ParameterDisplayNames.Add(FText::FromString("Size"));
 		ParameterDescriptions.Add(FText::FromString("Font size in points."));
@@ -751,7 +755,7 @@ public:
 		ParameterDescriptions.Add(FText::FromString("Whether to use monospace or normal font."));
 	}
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnMouseDown(FVector2D position, int modifiers);
 	UFUNCTION()
     void netSigMeta_OnMouseDown(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
@@ -767,7 +771,7 @@ public:
 		Runtime = 1;
 	}
 	
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnMouseUp(FVector2D position, int modifiers);
 	UFUNCTION()
     void netSigMeta_OnMouseUp(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
@@ -783,7 +787,7 @@ public:
 		Runtime = 1;
 	}
 	
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnMouseMove(FVector2D position, int modifiers);
 	UFUNCTION()
     void netSigMeta_OnMouseMove(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
@@ -799,7 +803,7 @@ public:
 		Runtime = 1;
 	}
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnMouseWheel(FVector2D position, float wheelDelta, int modifiers);
 	UFUNCTION()
 	void netSigMeta_OnMouseWheel(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
@@ -818,7 +822,7 @@ public:
 		Runtime = 1;
 	}
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnMouseEnter(FVector2D position, int modifiers);
 	UFUNCTION()
 	void netSigMeta_OnMouseEnter(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
@@ -834,7 +838,7 @@ public:
 		Runtime = 1;
 	}
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnMouseLeave(FVector2D position, int modifiers);
 	UFUNCTION()
 	void netSigMeta_OnMouseLeave(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
@@ -850,7 +854,7 @@ public:
 		Runtime = 1;
 	}
 	
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnKeyDown(int64 c, int64 code, int modifiers);
 	UFUNCTION()
     void netSigMeta_OnKeyDown(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
@@ -869,7 +873,7 @@ public:
 		Runtime = 1;
 	}
 	
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnKeyUp(int64 c, int64 code, int modifiers);
 	UFUNCTION()
     void netSigMeta_OnKeyUp(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
@@ -888,7 +892,7 @@ public:
 		Runtime = 1;
 	}
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent)
+	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnKeyChar(const FString& c, int modifiers);
 	UFUNCTION()
 	void netSigMeta_OnKeyChar(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {

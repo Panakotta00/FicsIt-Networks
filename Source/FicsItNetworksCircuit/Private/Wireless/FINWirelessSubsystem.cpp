@@ -1,8 +1,8 @@
 ﻿#include "Wireless/FINWirelessSubsystem.h"
 
 #include "FicsItNetworksCircuit.h"
-#include "FINWirelessAccessPoint.h"
-#include "FINWirelessAccessPointConnection.h"
+#include "Buildables/FINWirelessAccessPoint.h"
+#include "Wireless/FINWirelessAccessPointConnection.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "Subsystem/SubsystemActorManager.h"
@@ -148,6 +148,9 @@ void AFINWirelessSubsystem::BeginPlay() {
 	Super::BeginPlay();
 
 	UE_LOG(LogFicsItNetworksCircuit, Display, TEXT("Wireless Subsystem started"));
+
+	// Towers and access points loaded before the subsystem existed skipped their recalculation
+	RecalculateWirelessConnections();
 }
 
 void AFINWirelessSubsystem::CacheTowersAndAccessPoints() {

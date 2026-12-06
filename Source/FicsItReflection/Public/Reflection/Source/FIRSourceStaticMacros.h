@@ -14,7 +14,7 @@
 
 #define TypeClassName(Type) FIR_StaticRef_ ## Type
 #define NSName "FicsItNetworks-StaticReflection"
-#define FIRRefLocText(KeyName, Value) FInternationalization::ForUseOnlyByLocMacroAndGraphNodeTextLiterals_CreateText(Value, TEXT(NSName), KeyName)
+#define FIRRefLocText(KeyName, Value) FText::AsLocalizable_Advanced(TEXT(NSName), KeyName, Value)
 #define FIRRefTypeLocText(KeyName, Value) FIRRefLocText(*(FString(TName) + TEXT("_") + TEXT(KeyName)), TEXT(Value))
 #define BeginClass(Type, InternalName, DisplayName, Description) \
 	namespace TypeClassName(Type) { \
@@ -50,7 +50,7 @@
 #define FIRRefFuncLocText(KeyName, Value) FIRRefLocText(*(FString(TName) + TEXT("_") + FString(FName) + TEXT("_") + TEXT(KeyName)), TEXT(Value))
 #define BeginFuncRT(Prefix, InternalName, DisplayName, Description, Varargs, FuncType, Runtime) \
 	namespace FuncClassName(Prefix, InternalName) { \
-		constexpr int F = __COUNTER__; \
+		const uint64 F = FIR_STATIC_ID(); \
 		constexpr auto FName = TEXT(#InternalName) ; \
 		void Execute(const FFIRExecutionContext& Ctx, TArray<FIRAny>& Params); \
 		FFIRStaticGlobalRegisterFunc RegClass([](){ \
@@ -71,7 +71,7 @@
 		TSubclassOf<T> self = Cast<UClass>(Ctx.GetObject());
 #define BeginStaticFunc(InternalName, DisplayName, Description, VA, ...) BeginFuncRT(Static, InternalName, DisplayName, Description, VA, 2, GET_MACRO(0, ##__VA_ARGS__, 1) ) \
 		void* self = Ctx.GetGeneric();
-#define Body() \
+#define FIRBody() \
 			if (self && _bGotReg) {
 #define EndFunc() \
 			else if (!_bGotReg) _bGotReg = true; \
@@ -82,7 +82,7 @@
 #define FIRRefPropLocText(KeyName, Value) FIRRefLocText(*(FString(TName) + TEXT("_") + FString(PName) + TEXT("_") + TEXT(KeyName)), TEXT(Value))
 #define BeginPropRT(Prefix, Type, InternalName, DisplayName, Description, PropType, Runtime) \
 	namespace PropClassName(Prefix, InternalName) { \
-		const int P = __COUNTER__; \
+		const uint64 P = FIR_STATIC_ID(); \
 		constexpr auto PName = TEXT(#InternalName) ; \
 		using PT = Type; \
 		FIRAny Get(const FFIRExecutionContext& Ctx); \
@@ -127,7 +127,7 @@
 #define SignalClassName(Prop) FIR_StaticRefSignal_ ## Prop
 #define BeginSignal(InternalName, DisplayName, Description, ...) \
 	namespace SignalClassName(InternalName) { \
-		const int S = __COUNTER__; \
+		const uint64 S = FIR_STATIC_ID(); \
 		constexpr auto SName = TEXT(#InternalName) ; \
 		FFIRStaticGlobalRegisterFunc RegSignal([](){ \
 			UFIRSourceStatic::AddSignal(GetUType(), S, FFIRStaticSignalReg{TEXT(#InternalName), FIRRefSignalLocText("DisplayName", DisplayName), FIRRefSignalLocText("Description", Description), GET_MACRO(0, ##__VA_ARGS__, false)});

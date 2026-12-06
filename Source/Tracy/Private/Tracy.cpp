@@ -1,8 +1,9 @@
 #if PLATFORM_UNIX
-#include "UnixPlatformCompilerPreSetup.h"
+#include "Unix/UnixPlatformCompilerPreSetup.h"
 #elif PLATFORM_WINDOWS
-#include "MSVCPlatformCompilerPreSetup.h"
+#include "MSVC/MSVCPlatformCompilerPreSetup.h"
 #endif
+#include "HAL/Platform.h"
 
 THIRD_PARTY_INCLUDES_START
 
