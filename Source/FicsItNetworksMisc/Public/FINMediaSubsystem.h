@@ -60,7 +60,6 @@ public:
 	// Begin AActor
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void Tick(float DeltaSeconds) override;
 	// End AActor
 
 	virtual bool ShouldSave_Implementation() const override { return true; }
@@ -127,6 +126,8 @@ private:
 	UObject* LoadGameTexture(const FString& TextureReference);
 	UObject* LoadEngineTexture(const FString& TextureReference);
 	void DownloadNextTexture();
+	/** Removes textures from the cache that didn't get used for a while */
+	void ExpireTextures();
 
 	UFUNCTION()
 	void HandleTextureDownload(UTexture2DDynamic* Texture);
@@ -150,6 +151,9 @@ private:
 	TMap<FString, FDateTime> TextureTimeouts;
 	UPROPERTY()
 	TSet<FString> LoadingTextures;
+	/** Textures that failed to load, with the time when to try again, so they don't get loaded again on every paint */
+	TMap<FString, FDateTime> FailedTextures;
+	FTimerHandle TextureTimeoutTimer;
 	TQueue<FString> TextureDownloads;
 	UPROPERTY()
 	UAsyncTaskDownloadImage* TextureDownloadTask = nullptr;
