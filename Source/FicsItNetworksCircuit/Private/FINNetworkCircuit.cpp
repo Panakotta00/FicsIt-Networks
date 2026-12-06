@@ -61,6 +61,13 @@ AFINNetworkCircuit* AFINNetworkCircuit::operator+(AFINNetworkCircuit* Circuit) {
 
 	for (UObject* Node : From->Nodes) To->Nodes.AddUnique(IsValid(Node) ? Node : nullptr);
 
+	// All nodes of the merged circuit use the other circuit now, so it isn't needed anymore.
+	// Otherwise every merge (e.g. while loading, each connector starts with its own circuit) leaves a replicated actor behind.
+	if (From->HasAuthority()) {
+		From->Nodes.Empty();
+		From->Destroy();
+	}
+
 	return To;
 }
 
