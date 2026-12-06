@@ -43,9 +43,26 @@ jobs:
       - name: Setup steamcmd
         uses: CyberAndrii/setup-steamcmd@v1
 
-      - name: Download Satisfactroy Dedicated Server
+      - name: Download Satisfactory Dedicated Server
         run: |
-          steamcmd +force_install_dir "${{ github.workspace }}/SatisfactoryDedicatedServer" +login anonymous +app_update 1690800 validate +quit
+          install_dir="$GITHUB_WORKSPACE/SatisfactoryDedicatedServer"
+
+          # A fresh SteamCMD install can fail before the app metadata is cached.
+          for attempt in 1 2 3; do
+            if steamcmd +@ShutdownOnFailedCommand 1 +@sSteamCmdForcePlatformType linux \
+              +force_install_dir "$install_dir" +login anonymous +app_update 1690800 validate +quit \
+              && [[ -x "$install_dir/FactoryServer.sh" ]]; then
+              exit 0
+            fi
+
+            if (( attempt < 3 )); then
+              echo "::warning::Dedicated server install failed on attempt $attempt of 3. Retrying in 10 seconds."
+              sleep 10
+            fi
+          done
+
+          echo "::error::Failed to install Satisfactory Dedicated Server (Steam app 1690800) after 3 attempts."
+          exit 1
       
       - name: Install FicsIt-Networks & SML
         run: |
