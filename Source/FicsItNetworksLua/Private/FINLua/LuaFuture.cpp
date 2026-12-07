@@ -1141,7 +1141,7 @@ namespace FINLua {
 		lua_geti(L, LUA_REGISTRYINDEX, LUAFIN_RIDX_HIDDENGLOBALS);
 		lua_getfield(L, -1, LUAFIN_HIDDENGLOBAL_TIMEOUTREGISTRY);
 
-		float now = FPlatformTime::Seconds();
+		double now = FPlatformTime::Seconds();
 
 		TOptional<double> minTimeout;
 

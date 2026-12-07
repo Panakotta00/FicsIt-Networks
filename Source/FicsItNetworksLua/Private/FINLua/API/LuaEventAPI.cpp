@@ -104,7 +104,7 @@ namespace FINLua {
 						registry->EventQueues.Remove(queue->Key);
 						if (lua_getiuservalue(L, -1, 2) == LUA_TTABLE) {
 							lua_pushnil(L);
-							lua_seti(L, -2, queue->Key);
+							lua_seti(L, -2, queue->Key+1);
 						}
 					}
 					queue->Key = -1;
