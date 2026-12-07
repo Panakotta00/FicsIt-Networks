@@ -130,7 +130,7 @@ BeginProp(RFloat, productionBoost, "Production Boost", "The amount of production
 BeginProp(RFloat, productionBoostPercent, "Production Boost Percent", "The amount of production boost applied to this circuit in percent.") {
 	FIRReturn self->GetProductionBoostPercent();
 } EndProp()
-BeginFunc(getGroupPrioritySwitches, "Get Group Priority Switches", "Returns a list of all priority switches in the circuit.") {
+BeginFunc(getGroupPrioritySwitches, "Get Group Priority Switches", "Returns a list of all priority switches in the circuit group.") {
 	OutVal(0, RArray<RTrace<AFGBuildablePriorityPowerSwitch>>, switches, "Switches", "A list of all priority switches in the circuit.")
 	FIRBody()
 	AFGCircuitSubsystem* subsys = AFGCircuitSubsystem::GetCircuitSubsystem(self);
@@ -140,7 +140,7 @@ BeginFunc(getGroupPrioritySwitches, "Get Group Priority Switches", "Returns a li
 	if (powerGroup) {
 		for (const TWeakObjectPtr<AFGBuildablePriorityPowerSwitch>& powerSwitch : FFIRPowerHelper::GetPowerSwitches(powerGroup)) {
 			UObject* powerSwitchObj = powerSwitch.Get();
-			if (!powerSwitchObj) {
+			if (powerSwitchObj) {
 				powerSwitches.Add(Ctx.GetTrace() / powerSwitchObj);
 			}
 		}
