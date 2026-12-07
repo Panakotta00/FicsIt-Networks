@@ -77,7 +77,7 @@ jobs:
         run: ${{ github.workspace }}/ue/Engine/Build/BatchFiles/Linux/Build.sh FactoryServer Linux Shipping -project='${{ github.workspace }}/SML/FactoryGame.uproject'
       
       - name: Package FicsItNetworks Mod
-        run: ${{ github.workspace }}/ue/Engine/Build/BatchFiles/RunUAT.sh -ScriptsForProject='${{ github.workspace }}/SML/FactoryGame.uproject' PackagePlugin -project='${{ github.workspace }}/SML/FactoryGame.uproject' -DLCName='FicsItNetworks' -build -server -clientconfig=Shipping -serverconfig=Shipping -platform=Win64 -serverplatform=Win64+Linux -nocompileeditor -installed -merge -utf8output
+        run: ${{ github.workspace }}/ue/Engine/Build/BatchFiles/RunUAT.sh -ScriptsForProject='${{ github.workspace }}/SML/FactoryGame.uproject' PackagePlugin -project='${{ github.workspace }}/SML/FactoryGame.uproject' -DLCName='FicsItNetworks' -nobuild -server -clientconfig=Shipping -serverconfig=Shipping -platform=Win64 -serverplatform=Win64+Linux -nocompileeditor -installed -merge -utf8output
 
       - name: Upload FicsItNetworks-Merged
         id: upload-win64-merged
