@@ -71,9 +71,7 @@ public:
 		return CompletedChallenges.Contains(Name);
 	}
 
-	void CompleteChallenge(const FString& Name) {
-		CompletedChallenges.Add(Name);
-	}
+	void CompleteChallenge(const FString& Name);
 
 	UFUNCTION(BlueprintCallable, meta=(WorldContext="WorldContext"))
 	static AFINChallengeSubsystem* GetSubsystem(UObject* WorldContext);

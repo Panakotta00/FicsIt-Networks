@@ -1,4 +1,5 @@
 ﻿#include "FINChallengeSubsystem.h"
+#include "FicsItNetworksMisc.h"
 
 #include "FGCheatManager.h"
 #include "FGGameRulesSubsystem.h"
@@ -52,9 +53,34 @@ void AFINChallengeSubsystem::BeginPlay() {
 }
 
 void AFINChallengeSubsystem::PostLoadGame_Implementation(int32 saveVersion, int32 gameVersion) {
+	// Older versions added a challenge again every time it got completed, remove those duplicates
+	TSet<FString> seen;
+	TArray<FString> uniqueChallenges;
+	for (const FString& challenge : CompletedChallenges) {
+		bool bAlreadySeen = false;
+		seen.Add(challenge, &bAlreadySeen);
+		if (!bAlreadySeen) {
+			uniqueChallenges.Add(challenge);
+		}
+	}
+	if (uniqueChallenges.Num() != CompletedChallenges.Num()) {
+		UE_LOG(LogFicsItNetworksMisc, Log, TEXT("Removed %d duplicate completed challenges"), CompletedChallenges.Num() - uniqueChallenges.Num());
+		CompletedChallenges = MoveTemp(uniqueChallenges);
+	}
+
 	for (auto challenge : Challenges) {
 		if (auto c = challenge.Value.Pin()) {
 			c->bCompleted = IsChallengeCompleted(challenge.Key);
+		}
+	}
+}
+
+void AFINChallengeSubsystem::CompleteChallenge(const FString& Name) {
+	CompletedChallenges.AddUnique(Name);
+
+	if (TWeakPtr<FFINChallenge>* challengeWeak = Challenges.Find(Name)) {
+		if (TSharedPtr<FFINChallenge> challenge = challengeWeak->Pin()) {
+			challenge->bCompleted = true;
 		}
 	}
 }
