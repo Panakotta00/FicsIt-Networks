@@ -49,6 +49,8 @@ void AFINMediaSubsystem::BeginPlay() {
 		GetWorldTimerManager().SetTimer(SoundTransferTimer, this, &AFINMediaSubsystem::UpdateSoundTransfer, 0.5f, true, 0.f);
 	}
 
+	GetWorldTimerManager().SetTimer(TextureTimeoutTimer, this, &AFINMediaSubsystem::ExpireTextures, 60.f, true);
+
 	CacheGameIcons();
 }
 
@@ -68,17 +70,20 @@ void AFINMediaSubsystem::CacheGameIcons() {
 
 void AFINMediaSubsystem::EndPlay(const EEndPlayReason::Type EndPlayReason) {
 	GetWorldTimerManager().ClearTimer(SoundTransferTimer);
+	GetWorldTimerManager().ClearTimer(TextureTimeoutTimer);
 	Super::EndPlay(EndPlayReason);
 }
 
-void AFINMediaSubsystem::Tick(float DeltaSeconds) {
-	Super::Tick(DeltaSeconds);
-
-	FDateTime Now = FDateTime::Now();
+void AFINMediaSubsystem::ExpireTextures() {
+	FDateTime Now = FDateTime::UtcNow();
 	TMap<FString, FDateTime> OldTimeouts = TextureTimeouts;
 	for (const TPair<FString, FDateTime>& Timeout : OldTimeouts) {
 		if (Now < Timeout.Value) continue;
 		RemoveTextureFromCache(Timeout.Key);
+	}
+
+	for (auto It = FailedTextures.CreateIterator(); It; ++It) {
+		if (Now >= It.Value()) It.RemoveCurrent();
 	}
 }
 
@@ -97,7 +102,13 @@ UObject* AFINMediaSubsystem::GetOrLoadTexture(FString TextureReference) {
 	TextureReference.TrimStartAndEndInline();
 	
 	UObject** TexturePtr = Reference2Texture.Find(TextureReference);
-	if (TexturePtr) return *TexturePtr;
+	if (TexturePtr) {
+		// Keep textures in use in the cache
+		if (FDateTime* Timeout = TextureTimeouts.Find(TextureReference)) {
+			*Timeout = FDateTime::UtcNow() + FTimespan::FromMinutes(30);
+		}
+		return *TexturePtr;
+	}
 
 	UObject* Texture = LoadTexture(TextureReference);
 	if (Texture) return Texture;
@@ -126,6 +137,11 @@ FString AFINMediaSubsystem::GetTextureReference(UObject* Texture) {
 
 UObject* AFINMediaSubsystem::LoadTexture(const FString& TextureReference) {
 	if (LoadingTextures.Contains(TextureReference)) return nullptr;
+
+	if (const FDateTime* RetryTime = FailedTextures.Find(TextureReference)) {
+		if (FDateTime::UtcNow() < *RetryTime) return nullptr;
+		FailedTextures.Remove(TextureReference);
+	}
 	
 	if (TextureReference.StartsWith(TEXT("http:")) || TextureReference.StartsWith(TEXT("https:"))) {
 		LoadHTTPTexture(TextureReference);
@@ -143,10 +159,16 @@ UObject* AFINMediaSubsystem::LoadTexture(const FString& TextureReference) {
 
 void AFINMediaSubsystem::AddTextureToCache(const FString& TextureReference, UObject* Texture) {
 	LoadingTextures.Remove(TextureReference);
-	if (!Texture) return;
+	if (!Texture) {
+		FailedTextures.Add(TextureReference, FDateTime::UtcNow() + FTimespan::FromSeconds(10));
+		return;
+	}
 	Reference2Texture.Add(TextureReference, Texture);
 	Texture2Reference.Add(Texture, TextureReference);
-	TextureTimeouts.Add(TextureReference, FDateTime::Now() + FTimespan::FromMinutes(30));
+	// Raw references can't be loaded again, so they stay in the cache
+	if (!TextureReference.StartsWith(TEXT("raw:"))) {
+		TextureTimeouts.Add(TextureReference, FDateTime::UtcNow() + FTimespan::FromMinutes(30));
+	}
 	OnTextureLoaded.Broadcast(TextureReference, Texture);
 }
 

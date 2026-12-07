@@ -58,6 +58,8 @@ void AFINComputerSubsystem::EndPlay(const EEndPlayReason::Type EndPlayReason) {
 	for (auto [character, _] : interactions) {
 		DetachWidgetInteractionToPlayer(character);
 	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void AFINComputerSubsystem::Tick(float dt) {

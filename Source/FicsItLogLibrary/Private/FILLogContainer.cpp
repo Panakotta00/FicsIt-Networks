@@ -51,6 +51,12 @@ void UFILLogContainer::PushLogEntry(TEnumAsByte<EFILLogVerbosity> Verbosity, con
 	if (!this) return;
 	FScopeLock ScopeLock(&LogEntriesToAddMutex);
 	LogEntriesToAdd.Push(FFILEntry(FDateTime::UtcNow(), Verbosity, Content));
+
+	// Only the last MaxLogEntries entries are kept, so older pending entries would get cut off anyway.
+	// Trim in batches so a script logging in a loop doesn't fill up the memory.
+	if (LogEntriesToAdd.Num() > 2 * MaxLogEntries) {
+		LogEntriesToAdd.RemoveAt(0, LogEntriesToAdd.Num() - MaxLogEntries);
+	}
 }
 
 void UFILLogContainer::EmptyLog() {
