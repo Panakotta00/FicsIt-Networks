@@ -340,7 +340,7 @@ void AFINComputerGPUT1::netFunc_setBackground(float r, float g, float b, float a
 	CurrentBackground = FLinearColor(FMath::Clamp(r, 0.0f, 1.0f), FMath::Clamp(g, 0.0f, 1.0f), FMath::Clamp(b, 0.0f, 1.0f), FMath::Clamp(a, 0.0f, 1.0f));
 }
 
-void AFINComputerGPUT1::netFunc_setBuffer(FFINGPUT1Buffer Buffer) {
+void AFINComputerGPUT1::netFunc_setBuffer(const FFINGPUT1Buffer& Buffer) {
 	FScopeLock Lock(&DrawingMutex);
 	BackBuffer = Buffer;
 }

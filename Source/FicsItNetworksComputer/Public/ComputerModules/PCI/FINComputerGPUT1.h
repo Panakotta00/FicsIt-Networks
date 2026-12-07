@@ -900,7 +900,7 @@ public:
 	}
 
 	UFUNCTION()
-	void netFunc_setBuffer(FFINGPUT1Buffer Buffer);
+	void netFunc_setBuffer(const FFINGPUT1Buffer& Buffer);
 	UFUNCTION()
 	void netFuncMeta_setBuffer(FString& InternalName, FText& DisplayName, FText& Description, TArray<FString>& ParameterInternalNames, TArray<FText>& ParameterDisplayNames, TArray<FText>& ParameterDescriptions, int32& Runtime) {
 		InternalName = "setBuffer";
