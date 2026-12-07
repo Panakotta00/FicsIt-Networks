@@ -72,7 +72,7 @@ public:
 	}
 
 	void CompleteChallenge(const FString& Name) {
-		CompletedChallenges.Add(Name);
+		CompletedChallenges.AddUnique(Name);
 	}
 
 	UFUNCTION(BlueprintCallable, meta=(WorldContext="WorldContext"))
