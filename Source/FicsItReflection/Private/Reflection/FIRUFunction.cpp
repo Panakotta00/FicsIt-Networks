@@ -2,6 +2,7 @@
 
 #include "Misc/ScopeExit.h"
 #include "Reflection/FIRArrayProperty.h"
+#include "UObject/UnrealType.h"
 
 #include "tracy/Tracy.hpp"
 
@@ -17,7 +18,10 @@ TArray<FFIRAnyValue> UFIRUFunction::Execute(const FFIRExecutionContext& Ctx,	con
 		uint8* ParamStruct = (uint8*)FMemory_Alloca(RefFunction->GetStructureSize());
 		if (ParamStruct) RefFunction->InitializeStruct(ParamStruct);
 		ON_SCOPE_EXIT {
-			if (ParamStruct) RefFunction->DestroyStruct(ParamStruct);
+			if (!ParamStruct) return;
+			for (FProperty* Property = RefFunction->PropertyLink; Property; Property = Property->PropertyLinkNext) {
+				Property->DestroyValue_InContainer(ParamStruct);
+			}
 		};
 		
 		// copy parameters to parameter struct
