@@ -35,6 +35,7 @@ void AFINComputerNetworkCard::BeginPlay() {
 void AFINComputerNetworkCard::Tick(float DeltaSeconds) {
 	Super::Tick(DeltaSeconds);
 
+	FScopeLock Lock(&HandledMessagesMutex);
 	HandledMessages.Empty();
 }
 

@@ -47,7 +47,10 @@ void AFINNetworkRouter::BeginPlay() {
 void AFINNetworkRouter::Tick(float DeltaSeconds) {
 	Super::Tick(DeltaSeconds);
 
-	HandledMessages.Empty();
+	{
+		FScopeLock Lock(&HandleMessageMutex);
+		HandledMessages.Empty();
+	}
 
 	if (LampFlags != FIN_NetRouter_None) {
 		NetMulti_OnMessageHandled(LampFlags);
