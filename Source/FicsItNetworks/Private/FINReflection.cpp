@@ -166,7 +166,7 @@ BeginProp(RStruct<FLinearColor>, color, "Color", "The fill color of the rectangl
 } PropSet() {
 	self->Color = Val.QuantizeRound();
 } EndProp()
-BeginProp(RString, image, "Image", "If not empty, should be a image reference to the image that should be drawn inside the rectangle.") {
+BeginProp(RString, image, "Image", "If not empty, should be a image reference to the image that should be drawn inside the rectangle. Supported references: `file:<path>` (file inside %localappdata%/FactoryGame/FINResources, no absolute paths), `icon:<game icon id or name>` or a URL starting with `http:` or `https:`. See the FINMediaSubsystem (Media Subsystem) for details on image references.") {
 	FIRReturn FIRStr(self->Image);
 } PropSet() {
 	self->Image = Val;
