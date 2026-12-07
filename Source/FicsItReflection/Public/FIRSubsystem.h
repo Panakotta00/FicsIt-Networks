@@ -4,6 +4,7 @@
 #include "Patching/NativeHookManager.h"
 #include "Subsystem/ModSubsystem.h"
 #include "FGSaveInterface.h"
+#include <atomic>
 #include "FIRSubsystem.generated.h"
 
 class UFGRailroadTrackConnectionComponent;
@@ -48,6 +49,7 @@ public:
 
 	// Begin IFGSaveInterface
 	virtual bool ShouldSave_Implementation() const override { return true; }
+	virtual void PostLoadGame_Implementation(int32 saveVersion, int32 gameVersion) override;
 	// End IFGSaveInterface
 
 	void ForceRailroadSwitch(UFGRailroadTrackConnectionComponent* RailroadSwitch, int64 Track);
@@ -76,6 +78,8 @@ private:
 	void ForcedRailroadSwitchCleanup(FFIRRailroadSwitchForce& Force, UFGRailroadTrackConnectionComponent* RailroadSwitch);
 
 	void FactoryConnectorCleanup(UFGFactoryConnectionComponent* InConnector, FFIRFactoryConnectorSettings& Settings);
+	/** Has to be called with the write lock held, after the connector settings changed */
+	void UpdateFactoryConnectorSettingsCount();
 
 	static FCriticalSection ForcedRailroadSwitchesMutex;
 
@@ -85,4 +89,6 @@ private:
 	FRWLock FactoryConnectorSettingsMutex;
 	UPROPERTY(SaveGame)
 	TMap<UFGFactoryConnectionComponent*, FFIRFactoryConnectorSettings> FactoryConnectorSettings;
+	/** Lets the factory connector hooks skip the lock when no connector has settings, they run for every connector in the game */
+	std::atomic<int32> NumFactoryConnectorSettings{0};
 };

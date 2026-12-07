@@ -27,6 +27,14 @@ void AFIRSubsystem::BeginPlay() {
 		ForcedRailroadSwitchCleanup(Force.Value, Force.Key);
 		UpdateRailroadSwitch(Force.Value, Force.Key);
 	}
+
+	FRWScopeLock ScopeLock(FactoryConnectorSettingsMutex, SLT_Write);
+	UpdateFactoryConnectorSettingsCount();
+}
+
+void AFIRSubsystem::PostLoadGame_Implementation(int32 saveVersion, int32 gameVersion) {
+	FRWScopeLock ScopeLock(FactoryConnectorSettingsMutex, SLT_Write);
+	UpdateFactoryConnectorSettingsCount();
 }
 
 void AFIRSubsystem::ForceRailroadSwitch(UFGRailroadTrackConnectionComponent* RailroadSwitch, int64 Track) {
@@ -113,6 +121,7 @@ void AFIRSubsystem::RemoveRailroadSwitchConnection(CallScope<void(*)(UFGRailroad
 }
 
 TOptional<TTuple<TSharedRef<FRWScopeLock>, FFIRFactoryConnectorSettings&>> AFIRSubsystem::GetFactoryConnectorSettings(UFGFactoryConnectionComponent* InConnector) {
+	if (NumFactoryConnectorSettings.load(std::memory_order_acquire) == 0) return {};
 	TSharedRef<FRWScopeLock> Lock = MakeShared<FRWScopeLock>(FactoryConnectorSettingsMutex, SLT_ReadOnly);
 	FFIRFactoryConnectorSettings* Settings = FactoryConnectorSettings.Find(InConnector);
 	if (Settings) {
@@ -134,6 +143,7 @@ void AFIRSubsystem::SetFactoryConnectorAllowedItem(UFGFactoryConnectionComponent
 		Settings->AllowedItem = InAllowedItem;
 		FactoryConnectorCleanup(InConnector, *Settings);
 	}
+	UpdateFactoryConnectorSettingsCount();
 }
 
 TSubclassOf<UFGItemDescriptor> AFIRSubsystem::GetFactoryConnectorAllowedItem(UFGFactoryConnectionComponent* InConnector) {
@@ -158,6 +168,7 @@ void AFIRSubsystem::SetFactoryConnectorBlocked(UFGFactoryConnectionComponent* In
 		Settings->bBlocked = bInBlocked;
 		FactoryConnectorCleanup(InConnector, *Settings);
 	}
+	UpdateFactoryConnectorSettingsCount();
 }
 
 bool AFIRSubsystem::GetFactoryConnectorBlocked(UFGFactoryConnectionComponent* InConnector) {
@@ -210,4 +221,8 @@ void AFIRSubsystem::ForcedRailroadSwitchCleanup(FFIRRailroadSwitchForce& Force, 
 void AFIRSubsystem::FactoryConnectorCleanup(UFGFactoryConnectionComponent* InConnector, FFIRFactoryConnectorSettings& Settings) {
 	if (Settings.bBlocked || Settings.AllowedItem != nullptr) return;
 	FactoryConnectorSettings.Remove(InConnector);
+}
+
+void AFIRSubsystem::UpdateFactoryConnectorSettingsCount() {
+	NumFactoryConnectorSettings.store(FactoryConnectorSettings.Num(), std::memory_order_release);
 }
