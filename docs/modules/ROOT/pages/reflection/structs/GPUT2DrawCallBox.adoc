@@ -77,7 +77,7 @@ True if the image should be tiled horizontally.
 === `image` : String
 // tag::func-image[]
 
-If not empty, should be a image reference to the image that should be drawn inside the rectangle.
+If not empty, should be a image reference to the image that should be drawn inside the rectangle. Supported references: `file:<path>` (file inside %localappdata%/FactoryGame/FINResources, no absolute paths), `icon:<game icon id or name>` or a URL starting with `http:` or `https:`. See the xref:/reflection/classes/FINMediaSubsystem.adoc[FINMediaSubsystem] (Media Subsystem) for details on image references.
 
 [%collapsible]
 ====
