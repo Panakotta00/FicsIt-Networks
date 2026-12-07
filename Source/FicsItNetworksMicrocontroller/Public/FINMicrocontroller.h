@@ -144,7 +144,6 @@ protected:
 	UPROPERTY(SaveGame)
 	TSet<FGuid> Proxies;
 
-	FFINLuaRuntime Runtime;
 	UPROPERTY()
 	FFINLuaReferenceCollector ReferenceCollector;
 	FFINLuaComponentNetworkAccessDelegates ComponentNetwork;
@@ -158,4 +157,6 @@ protected:
 	UPROPERTY()
 	TSet<FGuid> HandledMessages;
 	FCriticalSection HandledMessagesMutex;
+
+	FFINLuaRuntime Runtime;
 };
