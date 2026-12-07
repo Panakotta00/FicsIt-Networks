@@ -140,7 +140,7 @@ BeginFunc(getGroupPrioritySwitches, "Get Group Priority Switches", "Returns a li
 	if (powerGroup) {
 		for (const TWeakObjectPtr<AFGBuildablePriorityPowerSwitch>& powerSwitch : FFIRPowerHelper::GetPowerSwitches(powerGroup)) {
 			UObject* powerSwitchObj = powerSwitch.Get();
-			if (!powerSwitchObj) {
+			if (powerSwitchObj) {
 				powerSwitches.Add(Ctx.GetTrace() / powerSwitchObj);
 			}
 		}
