@@ -48,9 +48,10 @@ public:
 
 	/**
 	 * Creates an EEPROM State for the given item if it does not already exist.
+	 * @return true if had to create the eeprom state, false if not an EEPROM Item or State already existed.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Network|Computer")
-	static void CreateEEPROMStateInItem(FInventoryItem& Item);
+	static bool CreateEEPROMStateInItem(FInventoryItem& Item);
 
 	/**
 	 * Host Only to create the EEPROM State Polymorphicly

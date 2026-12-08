@@ -50,11 +50,14 @@ FFGDynamicStruct UFINComputerEEPROMDesc::GetEEPROM(UFGInventoryComponent* Inv, i
 	return FFGDynamicStruct();
 }
 
-void UFINComputerEEPROMDesc::CreateEEPROMStateInItem(FInventoryItem& Item) {
-	if (Item.GetItemClass()->IsChildOf<UFINComputerEEPROMDesc>() == false) return;
+bool UFINComputerEEPROMDesc::CreateEEPROMStateInItem(FInventoryItem& Item) {
+	auto itemType = Item.GetItemClass();
+	if (!IsValid(itemType) || itemType->IsChildOf<UFINComputerEEPROMDesc>() == false) return false;
 	if (Item.HasState() == false) {
-		Item.SetItemState(Item.GetItemClass()->GetDefaultObject<UFINComputerEEPROMDesc>()->CreateEEPROMState());
+		Item.SetItemState(itemType->GetDefaultObject<UFINComputerEEPROMDesc>()->CreateEEPROMState());
+		return true;
 	}
+	return false;
 }
 
 FFGDynamicStruct UFINComputerEEPROMDesc::CreateEEPROMState_Implementation() const {

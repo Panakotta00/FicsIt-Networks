@@ -330,6 +330,12 @@ void AFINComputerCase::OnEEPROMChanged(int32 Index) {
 	switch (Index) {
 		case 0: {
 			if (HasAuthority()) {
+				FInventoryStack stack;
+				if (DataStorage->GetStackFromIndex(0, stack)) {
+					if (stack.NumItems > 0 && UFINComputerEEPROMDesc::CreateEEPROMStateInItem(stack.Item)) {
+						DataStorage->SetStateOnIndex(0, stack.Item.GetItemState());
+					}
+				};
 				Multicast_OnEEPROMChanged(GetEEPROM());
 			}
 			break;
