@@ -7,6 +7,9 @@
 #include "Buildables/FGBuildableWidgetSign.h"
 #include "Graphics/FINScreenInterface.h"
 #include "Net/UnrealNetwork.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/SOverlay.h"
 
 AFINComputerGPU::AFINComputerGPU() {
 	SetActorTickEnabled(true);
@@ -21,6 +24,7 @@ void AFINComputerGPU::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	
 	DOREPLIFETIME(AFINComputerGPU, Screen);
+	DOREPLIFETIME(AFINComputerGPU, bCaptureEscKey);
 }
 
 void AFINComputerGPU::BeginPlay() {
@@ -136,6 +140,31 @@ void AFINComputerGPU::netFunc_bindScreen(FFIRTrace NewScreen) {
 	}
 	BindScreen(FFIRTrace());
 	AFINComputerSubsystem::GetComputerSubsystem(this)->DeleteGPUWidgetSign(this);
+}
+
+TSharedRef<SWidget> AFINComputerGPU::WrapWithCaptureEscKeyBorder(const TSharedRef<SWidget>& Content, const TSharedRef<SWidget>& FocusWidget) {
+	static const FSlateRoundedBoxBrush BorderBrush(FLinearColor::Transparent, 0.0f, FLinearColor(1.0f, 0.5f, 0.0f), 2.0f);
+	TWeakObjectPtr<AFINComputerGPU> WeakThis(this);
+	TWeakPtr<SWidget> WeakFocusWidget = FocusWidget;
+	return SNew(SOverlay)
+	+SOverlay::Slot()[
+		Content
+	]
+	+SOverlay::Slot()[
+		SNew(SBorder)
+		.BorderImage(&BorderBrush)
+		.Visibility_Lambda([WeakThis, WeakFocusWidget]() {
+			TSharedPtr<SWidget> Focus = WeakFocusWidget.Pin();
+			const bool bShow = WeakThis.IsValid() && WeakThis->bCaptureEscKey && Focus.IsValid() && Focus->HasKeyboardFocus();
+			return bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+		})
+	];
+}
+
+void AFINComputerGPU::SetCaptureEscKey(bool bInCaptureEscKey) {
+	if (bCaptureEscKey == bInCaptureEscKey) return;
+	bCaptureEscKey = bInCaptureEscKey;
+	ForceNetUpdate();
 }
 
 FVector2D AFINComputerGPU::netFunc_getScreenSize() {

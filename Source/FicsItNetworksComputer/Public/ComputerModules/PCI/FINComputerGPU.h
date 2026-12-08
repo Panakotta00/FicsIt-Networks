@@ -23,6 +23,10 @@ public:
 	bool bScreenSizeUpdated = false;
 	FCriticalSection MutexScreenSize;
 
+	/** If true, the Escape key is sent to the program instead of closing the window */
+	UPROPERTY(SaveGame, Replicated)
+	bool bCaptureEscKey = false;
+
 	AFINComputerGPU();
 
 	// Begin AActor
@@ -77,6 +81,19 @@ public:
 	* @return	the integer holding the bit field
 	*/
 	static int InputToInt(const FInputEvent& InputEvent);
+
+	/**
+	 * Puts a border over the given screen widget that is visible while the program
+	 * captures the Escape key and the focus widget has keyboard focus.
+	 *
+	 * @param	Content		the screen widget to wrap
+	 * @param	FocusWidget	the widget that receives the keyboard input
+	 * @return	the wrapped widget
+	 */
+	TSharedRef<SWidget> WrapWithCaptureEscKeyBorder(const TSharedRef<SWidget>& Content, const TSharedRef<SWidget>& FocusWidget);
+
+	/** Sets bCaptureEscKey and replicates the change */
+	void SetCaptureEscKey(bool bInCaptureEscKey);
 
 private:
 	UFUNCTION()
