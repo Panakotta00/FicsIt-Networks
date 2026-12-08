@@ -27,4 +27,13 @@ public:
 
 	UFUNCTION(BlueprintCallable)
 	static FString GetLabelFromSlot(UWidget* InSlot, bool& CanGetLabel);
+
+	/**
+	 * Checks if a text field (single or multi line) has the keyboard focus.
+	 * Used by windows to close on Escape while the user types in a text field.
+	 *
+	 * @return	true if the keyboard focused widget is a text field
+	 */
+	UFUNCTION(BlueprintPure, Category = "Utility")
+	static bool IsTextInputFocused();
 };
