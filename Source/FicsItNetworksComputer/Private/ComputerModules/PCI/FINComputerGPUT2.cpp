@@ -263,6 +263,7 @@ void SFINGPUT2Widget::Construct(const FArguments& InArgs, UObject* InWorldContex
 	WorldContext = InWorldContext;
 	Style = InArgs._Style;
 	DrawCalls = InArgs._DrawCalls;
+	CaptureEscKey = InArgs._CaptureEscKey;
 	TextCache = MakeShared<FFINGPUT2TextCache>();
 	OnMouseDownEvent = InArgs._OnMouseDown;
 	OnMouseUpEvent = InArgs._OnMouseUp;
@@ -330,13 +331,13 @@ void SFINGPUT2Widget::OnMouseLeave(const FPointerEvent& MouseEvent) {
 }
 
 FReply SFINGPUT2Widget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) {
-	if (InKeyEvent.GetKey() == EKeys::Escape) return FReply::Unhandled();
+	if (InKeyEvent.GetKey() == EKeys::Escape && !CaptureEscKey.Get(false)) return FReply::Unhandled();
 	OnKeyDownEvent.ExecuteIfBound(InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode(), AFINComputerGPU::InputToInt(InKeyEvent));
 	return FReply::Handled();
 }
 
 FReply SFINGPUT2Widget::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) {
-	if (InKeyEvent.GetKey() == EKeys::Escape) return FReply::Unhandled();
+	if (InKeyEvent.GetKey() == EKeys::Escape && !CaptureEscKey.Get(false)) return FReply::Unhandled();
 	OnKeyUpEvent.ExecuteIfBound(InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode(), AFINComputerGPU::InputToInt(InKeyEvent));
 	return FReply::Handled();
 }
@@ -382,7 +383,7 @@ void AFINComputerGPUT2::Tick(float DeltaSeconds) {
 
 TSharedPtr<SWidget> AFINComputerGPUT2::CreateWidget() {
 	UFINComputerRCO* RCO = Cast<UFINComputerRCO>(Cast<AFGPlayerController>(GetWorld()->GetFirstPlayerController())->GetRemoteCallObjectOfClass(UFINComputerRCO::StaticClass()));
-	return SNew(SFINGPUT2Widget, this)
+	TSharedRef<SFINGPUT2Widget> ScreenWidget = SNew(SFINGPUT2Widget, this)
 	.Style(&Style)
 	.OnMouseDown_Lambda([this, RCO](FVector2D position, int modifiers) {
 		RCO->GPUT2MouseEvent(this, 0, position, modifiers);
@@ -413,7 +414,11 @@ TSharedPtr<SWidget> AFINComputerGPUT2::CreateWidget() {
 	})
 	.DrawCalls_Lambda([this]() {
 		return FrontBufferDrawCalls;
+	})
+	.CaptureEscKey_Lambda([this]() {
+		return bCaptureEscKey;
 	});
+	return WrapWithCaptureEscKeyBorder(ScreenWidget, ScreenWidget);
 }
 
 void AFINComputerGPUT2::FlushDrawCalls() {

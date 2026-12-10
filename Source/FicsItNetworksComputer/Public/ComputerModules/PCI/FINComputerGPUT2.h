@@ -338,6 +338,7 @@ class FICSITNETWORKSCOMPUTER_API SFINGPUT2Widget : public SLeafWidget {
 		
 		SLATE_ATTRIBUTE(TArray<FFIRInstancedStruct>, DrawCalls)
 		SLATE_ATTRIBUTE(bool, CaptureMouseOnPress)
+		SLATE_ATTRIBUTE(bool, CaptureEscKey)
 
 		SLATE_EVENT(FFINGPUT2CursorEvent, OnMouseDown)
 		SLATE_EVENT(FFINGPUT2CursorEvent, OnMouseUp)
@@ -373,6 +374,7 @@ private:
 	const FFINGPUT2WidgetStyle* Style = nullptr;
 	
 	TAttribute<TArray<FFIRInstancedStruct>> DrawCalls;
+	TAttribute<bool> CaptureEscKey;
 	TSharedPtr<FFINGPUT2TextCache> TextCache;
 
 	FFINGPUT2CursorEvent OnMouseDownEvent;
@@ -414,6 +416,22 @@ public:
 	void Client_FlushDrawCalls();
 
 	// Begin FIN Reflection
+	UFUNCTION()
+	void netClass_Meta(FString& InternalName, FText& DisplayName, TMap<FString, FString>& PropertyInternalNames, TMap<FString, FText>& PropertyDisplayNames, TMap<FString, FText>& PropertyDescriptions, TMap<FString, int32>& PropertyRuntimes) {
+		// Keep the name and display name the class had without meta
+		InternalName = GetClass()->GetName();
+		DisplayName = mDisplayName;
+		PropertyInternalNames.Add("captureEscKey", "captureEscKey");
+		PropertyDisplayNames.Add("captureEscKey", FText::FromString("Capture Escape Key"));
+		PropertyDescriptions.Add("captureEscKey", FText::FromString("If true, the Escape key is sent to the program while the screen has keyboard focus, and the window can only be closed with the close button. If false (default), Escape closes the window."));
+		PropertyRuntimes.Add("captureEscKey", 0);
+	}
+
+	UFUNCTION()
+	bool netPropGet_captureEscKey() { return bCaptureEscKey; }
+	UFUNCTION()
+	void netPropSet_captureEscKey(bool bInCaptureEscKey) { SetCaptureEscKey(bInCaptureEscKey); }
+
 	UFUNCTION()
 	void netFunc_flush();
 	UFUNCTION()

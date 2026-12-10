@@ -505,6 +505,7 @@ class FICSITNETWORKSCOMPUTER_API SScreenMonitor : public SLeafWidget {
 		}
 		SLATE_ATTRIBUTE(FSlateFontInfo, Font)
 		SLATE_ATTRIBUTE(const FFINGPUT1Buffer*, Buffer)
+		SLATE_ATTRIBUTE(bool, CaptureEscKey)
 
 		SLATE_EVENT(FScreenCursorEventHandler, OnMouseDown)
 		SLATE_EVENT(FScreenCursorEventHandler, OnMouseUp)
@@ -542,6 +543,7 @@ public:
 private:
     TAttribute<const FFINGPUT1Buffer*> Buffer;
 	TAttribute<FSlateFontInfo> Font;
+	TAttribute<bool> CaptureEscKey;
 	FScreenCursorEventHandler OnMouseDownEvent;
 	FScreenCursorEventHandler OnMouseUpEvent;
 	FScreenCursorEventHandler OnMouseMoveEvent;
@@ -637,7 +639,16 @@ public:
     void netClass_Meta(FString& InternalName, FText& DisplayName, TMap<FString, FString>& PropertyInternalNames, TMap<FString, FText>& PropertyDisplayNames, TMap<FString, FText>& PropertyDescriptions, TMap<FString, int32>& PropertyRuntimes) {
     	InternalName = TEXT("GPUT1");
     	DisplayName = FText::FromString(TEXT("Computer GPU T1"));
+		PropertyInternalNames.Add("captureEscKey", "captureEscKey");
+		PropertyDisplayNames.Add("captureEscKey", FText::FromString("Capture Escape Key"));
+		PropertyDescriptions.Add("captureEscKey", FText::FromString("If true, the Escape key is sent to the program while the screen has keyboard focus, and the window can only be closed with the close button. If false (default), Escape closes the window."));
+		PropertyRuntimes.Add("captureEscKey", 0);
     }
+
+	UFUNCTION()
+	bool netPropGet_captureEscKey() { return bCaptureEscKey; }
+	UFUNCTION()
+	void netPropSet_captureEscKey(bool bInCaptureEscKey) { SetCaptureEscKey(bInCaptureEscKey); }
 
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent)
 	void netSig_OnMouseDown(int x, int y, int btn);

@@ -21,6 +21,7 @@ const FFINGPUT1BufferPixel FFINGPUT1BufferPixel::InvalidPixel;
 void SScreenMonitor::Construct(const FArguments& InArgs, UObject* InWorldContext) {
 	Buffer = InArgs._Buffer;
 	Font = InArgs._Font;
+	CaptureEscKey = InArgs._CaptureEscKey;
 	OnMouseDownEvent = InArgs._OnMouseDown;
 	OnMouseUpEvent = InArgs._OnMouseUp;
 	OnMouseMoveEvent = InArgs._OnMouseMove;
@@ -114,12 +115,14 @@ FReply SScreenMonitor::OnMouseMove(const FGeometry& MyGeometry, const FPointerEv
 }
 
 FReply SScreenMonitor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) {
+	if (InKeyEvent.GetKey() == EKeys::Escape && !CaptureEscKey.Get(false)) return FReply::Unhandled();
 	if (HandleShortCut(InKeyEvent)) return FReply::Handled();
 	if (OnKeyDownEvent.IsBound()) return OnKeyDownEvent.Execute(InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode(), AFINComputerGPU::InputToInt(InKeyEvent));
 	return FReply::Unhandled();
 }
 
 FReply SScreenMonitor::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) {
+	if (InKeyEvent.GetKey() == EKeys::Escape && !CaptureEscKey.Get(false)) return FReply::Unhandled();
 	if (OnKeyUpEvent.IsBound()) return OnKeyUpEvent.Execute(InKeyEvent.GetCharacter(), InKeyEvent.GetKeyCode(), AFINComputerGPU::InputToInt(InKeyEvent));
 	return FReply::Unhandled();
 }
@@ -251,18 +254,22 @@ TSharedPtr<SWidget> AFINComputerGPUT1::CreateWidget() {
 	auto controller = GetWorld()->GetFirstPlayerController<AFGPlayerController>();
 	UFINComputerRCO* RCO = nullptr;
 	if (controller) RCO = Cast<UFINComputerRCO>(controller->GetRemoteCallObjectOfClass(UFINComputerRCO::StaticClass()));
-	return SNew(SScaleBox)
+	TSharedPtr<SScreenMonitor> Monitor;
+	TSharedRef<SWidget> ScreenWidget = SNew(SScaleBox)
 	.Stretch(EStretch::ScaleToFit)
 	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Center)[
 		SAssignNew(CachedInvalidation, SInvalidationPanel)
 		.Content()[
-			SNew(SScreenMonitor,(UObject*)GetWorld())
+			SAssignNew(Monitor, SScreenMonitor, (UObject*)GetWorld())
 			.Buffer_Lambda([this]() {
 				FScopeLock Lock(&DrawingMutex);
 	            return &FrontBuffer;
 			})
 			.Font(FSlateFontInfo(LoadObject<UObject>(NULL, TEXT("Font'/FicsItNetworks/UI/Assets/FiraCode.FiraCode'")), 12, "FiraCode-Regular"))
+			.CaptureEscKey_Lambda([this]() {
+				return bCaptureEscKey;
+			})
 			.OnMouseDown_Lambda([this, RCO](int x, int y, int btn) {
 				if (RCO) RCO->GPUMouseEvent(this, 0, x, y, btn);
 				return FReply::Handled();
@@ -289,6 +296,7 @@ TSharedPtr<SWidget> AFINComputerGPUT1::CreateWidget() {
 	        })
 	    ]
     ];
+	return WrapWithCaptureEscKeyBorder(ScreenWidget, Monitor.ToSharedRef());
 }
 
 void AFINComputerGPUT1::SetScreenSize(int Width, int Height) {
