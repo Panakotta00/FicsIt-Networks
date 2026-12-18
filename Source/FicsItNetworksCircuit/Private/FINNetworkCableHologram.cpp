@@ -471,7 +471,7 @@ void AFINNetworkCableHologram::OnEndSnap(FFINCablePlacementStepInfo a) {
 		AActor* o = a.GetActor();
 		if (o) {
 			UFGOutlineComponent* Outline = UFGOutlineComponent::Get(this->GetWorld());
-			Outline->HideOutline(o);
+			if (Outline) Outline->HideOutline(o);
 		}
 	}
 }
