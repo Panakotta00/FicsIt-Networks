@@ -61,6 +61,14 @@ void UFGFactoryConnectionComponent_PeekOutput_Hook(CallScope<bool(*)(const UFGFa
 	}
 }
 
+/**
+ * The connector whose GrabOutput hook currently runs on this thread, and its settings.
+ * For connectors with an inventory the game calls Factory_Internal_GrabOutputInventory from within Factory_GrabOutput,
+ * the inner hook must then neither count the same transfer again nor acquire the settings lock recursively.
+ */
+static thread_local const UFGFactoryConnectionComponent* GFIRGrabbingConnector = nullptr;
+static thread_local FFIRFactoryConnectorSettings* GFIRGrabbingConnectorSettings = nullptr;
+
 void UFGFactoryConnectionComponent_GrabOutput_Hook(CallScope<bool(*)(UFGFactoryConnectionComponent*,FInventoryItem&,float&,TSubclassOf<UFGItemDescriptor>)>& Scope, UFGFactoryConnectionComponent* self, FInventoryItem& out_item, float& out_OffsetBeyond, TSubclassOf<UFGItemDescriptor> type) {
 	if (!IsValid(self->GetOuterBuildable())) {
 		Scope(self, out_item, out_OffsetBeyond, type);
@@ -72,6 +80,8 @@ void UFGFactoryConnectionComponent_GrabOutput_Hook(CallScope<bool(*)(UFGFactoryC
 		if ((Settings.bBlocked && Settings.UnblockedTransfers == 0) || (Settings.AllowedItem != nullptr && type != nullptr && Settings.AllowedItem != type)) {
 			Scope.Override(false);
 		} else {
+			TGuardValue<const UFGFactoryConnectionComponent*> ConnectorGuard(GFIRGrabbingConnector, self);
+			TGuardValue<FFIRFactoryConnectorSettings*> SettingsGuard(GFIRGrabbingConnectorSettings, &Settings);
 			bool bSuccess = Scope(self, out_item, out_OffsetBeyond, Settings.AllowedItem ? Settings.AllowedItem : type);
 			if (bSuccess) Settings.UnblockedTransfers = FMath::Max(0, Settings.UnblockedTransfers-1);
 		}
@@ -79,6 +89,16 @@ void UFGFactoryConnectionComponent_GrabOutput_Hook(CallScope<bool(*)(UFGFactoryC
 }
 
 void UFGFactoryConnectionComponent_InternalGrabOutputInventory_Hook(CallScope<bool(*)(UFGFactoryConnectionComponent*,FInventoryItem&,TSubclassOf<UFGItemDescriptor>)>& Scope, UFGFactoryConnectionComponent* self, FInventoryItem& out_item, TSubclassOf<UFGItemDescriptor> type) {
+	if (GFIRGrabbingConnector == self) {
+		// Nested in the GrabOutput hook, which already checked if the connector is blocked and counts the transfer
+		const FFIRFactoryConnectorSettings& Settings = *GFIRGrabbingConnectorSettings;
+		if (Settings.AllowedItem != nullptr && type != nullptr && Settings.AllowedItem != type) {
+			Scope.Override(false);
+		} else {
+			Scope(self, out_item, Settings.AllowedItem ? Settings.AllowedItem : type);
+		}
+		return;
+	}
 	TOptional<TTuple<TSharedRef<FRWScopeLock>, FFIRFactoryConnectorSettings&>> OptionalSettings = AFIRSubsystem::GetReflectionSubsystem(self)->GetFactoryConnectorSettings(self);
 	if (OptionalSettings.IsSet()) {
 		FFIRFactoryConnectorSettings& Settings = OptionalSettings.GetValue().Value;
