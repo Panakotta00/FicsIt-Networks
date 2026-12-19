@@ -1,7 +1,6 @@
 ﻿#include "Components/FINScreenHolo.h"
 #include "FGColoredInstanceMeshProxy.h"
-#include "Buildables/FGBuildableFoundation.h"
-#include "Buildables/FGBuildableWall.h"
+#include "Buildables/FGBuildableFactoryBuilding.h"
 #include "Components/FINScreen.h"
 #include "Net/UnrealNetwork.h"
 
@@ -68,7 +67,8 @@ int32 AFINScreenHolo::GetBaseCostMultiplier() const {
 
 bool AFINScreenHolo::IsValidHitResult(const FHitResult& hitResult) const {
 	if (bSnapped) return true;
-	return hitResult.GetActor() && (hitResult.GetActor()->GetClass()->IsChildOf<AFGBuildableWall>() || hitResult.GetActor()->GetClass()->IsChildOf<AFGBuildableFoundation>());
+	// Walls, foundations, ramps, pillars, beams, stairs, walkways, ...
+	return IsValid(Cast<AFGBuildableFactoryBuilding>(hitResult.GetActor()));
 }
 
 void AFINScreenHolo::SetHologramLocationAndRotation(const FHitResult& hitResult) {
