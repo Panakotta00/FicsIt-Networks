@@ -4,6 +4,32 @@
 #include "Components/FINScreen.h"
 #include "Net/UnrealNetwork.h"
 
+/**
+ * Rotation with X along the surface normal, upright if possible,
+ * and with the edges aligned to the closest axis of the hit actor (e.g. along a slanted beam).
+ */
+static FQuat GetSurfaceAlignedRotation(const FVector& Normal, const AActor* Actor) {
+	// On (nearly) horizontal surfaces there is no "up", so use the shortest rotation instead
+	FVector Up = FVector::VectorPlaneProject(FVector::UpVector, Normal);
+	if (!Up.Normalize(0.01)) Up = FQuat::FindBetweenNormals(FVector::ForwardVector, Normal).RotateVector(FVector::UpVector);
+
+	FVector AlignedUp = Up;
+	if (IsValid(Actor)) {
+		double BestDot = 0.0;
+		for (EAxis::Type Axis : {EAxis::Z, EAxis::X, EAxis::Y}) {
+			FVector Direction = FVector::VectorPlaneProject(FRotationMatrix(Actor->GetActorRotation()).GetUnitAxis(Axis), Normal);
+			if (!Direction.Normalize(0.01)) continue;
+			const double Dot = FVector::DotProduct(Direction, Up);
+			// Tolerance prevents flickering if two axes are equally close
+			if (FMath::Abs(Dot) > BestDot + 0.01) {
+				BestDot = FMath::Abs(Dot);
+				AlignedUp = Dot < 0.0 ? -Direction : Direction;
+			}
+		}
+	}
+	return FRotationMatrix::MakeFromXZ(Normal, AlignedUp).ToQuat();
+}
+
 AFINScreenHolo::AFINScreenHolo() {
 	PrimaryActorTick.bCanEverTick = true;
 	SetActorTickEnabled(true);
@@ -98,21 +124,7 @@ void AFINScreenHolo::SetHologramLocationAndRotation(const FHitResult& hitResult)
 		Normal = hitResult.ImpactNormal;
 		ScreenHeight = 1;
 		ScreenWidth = 1;
-		FTransform SnappedActorTransform = FTransform();
-		FVector UpVector = FVector(1,0,0);
-		if (AActor* SnappedActor = hitResult.GetActor()) {
-			SnappedActorTransform = SnappedActor->GetActorTransform();
-		}
-		FQuat Quat;
-		if (FVector::Coincident(UpVector * -1, Normal) || FVector::Coincident(UpVector, Normal)) {
-			Quat = Normal.ToOrientationQuat();
-		} else {
-			FVector RotationAxis = FVector::CrossProduct(UpVector, Normal);
-			RotationAxis.Normalize();
-			float DotProduct = FVector::DotProduct(UpVector, Normal);
-			float RotationAngle = acosf(DotProduct);
-			Quat = FQuat(RotationAxis, RotationAngle);
-		}
+		FQuat Quat = GetSurfaceAlignedRotation(Normal, hitResult.GetActor());
 		FQuat NewQuat = Quat * FRotator(0, 0, GetScrollRotateValue()).Quaternion();
 		SetActorLocationAndRotation(hitResult.ImpactPoint, NewQuat.Rotator());
 	}
