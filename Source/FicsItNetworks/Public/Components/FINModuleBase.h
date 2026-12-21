@@ -25,6 +25,11 @@ public:
 	virtual void EndPlay(EEndPlayReason::Type reason) override;
 	// End AActor
 
+	// Begin IFGUseableInterface
+	virtual void StartIsLookedAt_Implementation(AFGCharacterPlayer* byCharacter, const FUseState& state) override;
+	virtual void StopIsLookedAt_Implementation(AFGCharacterPlayer* byCharacter, const FUseState& state) override;
+	// End IFGUseableInterface
+
 	// Begin IFGSaveInterface
 	virtual bool ShouldSave_Implementation() const override;
 	// End IFGSaveInterface
@@ -38,4 +43,14 @@ public:
 	// Begin IFINSignalSender
 	virtual UObject* GetSignalSenderOverride_Implementation() override;
 	// End IFINSignalSender
+
+private:
+	/** Removes the micro control input context from the local player if this is the module they look at. */
+	void ReleaseLocalInput();
+
+	/** The local character that started looking at this module. */
+	TWeakObjectPtr<AFGCharacterPlayer> LocalViewer;
+
+	/** The module the local player currently looks at. */
+	static TWeakObjectPtr<AFINModuleBase> LocallyLookedAtModule;
 };
