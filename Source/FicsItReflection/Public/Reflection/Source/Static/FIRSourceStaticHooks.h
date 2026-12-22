@@ -17,6 +17,7 @@
 #include "FGCharacterMovementComponent.h"
 #include "FGCharacterPlayer.h"
 #include "Buildables/FGBuildableRailroadStation.h"
+#include "Buildables/FGBuildableConveyorMonitor.h"
 
 #include "FIRSourceStaticHooks.generated.h"
 
@@ -586,5 +587,41 @@ public:
 		Cast<AFGCentralStorageSubsystem>(Sender)->mOnCentralStorageNewItemAddedDelegate.RemoveDynamic(this, &UFIRDimensionalDepotHook::NewItem);
 		Cast<AFGCentralStorageSubsystem>(Sender)->mOnCentralStorageItemAmountUpdatedDelegate.RemoveDynamic(this, &UFIRDimensionalDepotHook::AmountUpdated);
 		Cast<AFGCentralStorageSubsystem>(Sender)->mOnCentralStorageItemLimitReachedUpdated.RemoveDynamic(this, &UFIRDimensionalDepotHook::LimitedReachedUpdated);
+	}
+};
+
+UCLASS()
+class UFIRConveyorMonitorHook : public UFIRFunctionHook {
+	GENERATED_BODY()
+
+protected:
+	static UFIRConveyorMonitorHook* StaticSelf() {
+		static UFIRConveyorMonitorHook* Hook = nullptr;
+		if (!Hook) Hook = const_cast<UFIRConveyorMonitorHook*>(GetDefault<UFIRConveyorMonitorHook>());
+		return Hook;
+	}
+
+	// Begin UFIRFunctionHook
+	virtual UFIRFunctionHook* Self() override {
+		return StaticSelf();
+	}
+	// End UFIRFunctionHook
+
+private:
+	static void CalculateItemsPerMinute(CallScope<void(*)(AFGBuildableConveyorMonitor*)>& Scope, AFGBuildableConveyorMonitor* Monitor) {
+		if (!StaticSelf()->IsSender(Monitor)) return;
+		const int32 OldItemsPerMinute = Monitor->GetCalculatedAverage();
+		const float OldConfidence = Monitor->GetConfidence();
+		Scope(Monitor);
+		const int32 ItemsPerMinute = Monitor->GetCalculatedAverage();
+		const float Confidence = Monitor->GetConfidence();
+		if (ItemsPerMinute != OldItemsPerMinute || Confidence != OldConfidence) {
+			StaticSelf()->Send(Monitor, TEXT("ThroughputChanged"), {(FIRInt)ItemsPerMinute, (FIRFloat)Confidence});
+		}
+	}
+
+public:
+	void RegisterFuncHook() override {
+		SUBSCRIBE_METHOD(AFGBuildableConveyorMonitor::CalculateItemsPerMinute, &CalculateItemsPerMinute);
 	}
 };

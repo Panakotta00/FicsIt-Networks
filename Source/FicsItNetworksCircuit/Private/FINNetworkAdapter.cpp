@@ -44,6 +44,7 @@ void AFINNetworkAdapter::RegisterAdapterSettings() {
 	RegistererAdapterSetting(FString(TEXT("/Game/FactoryGame/Buildable/Factory/CentralStorage/Build_CentralStorage.Build_CentralStorage_C")), FFINAdapterSettings{FVector(290,0,400), FRotator(0,-90,0), true, 2});
 	RegistererAdapterSetting(FString(TEXT("/Game/FactoryGame/Buildable/Factory/PipeHyperJunction/Build_HyperTubeJunction.Build_HyperTubeJunction_C")), FFINAdapterSettings{FVector(0,0,0), FRotator(), false, 2});
 	RegistererAdapterSetting(FString(TEXT("/Game/FactoryGame/Buildable/Factory/PipeHyperTJunction/Build_HypertubeTJunction.Build_HypertubeTJunction_C")), FFINAdapterSettings{FVector(0,0,0), FRotator(), false, 2});
+	RegistererAdapterSetting(FString(TEXT("/Game/FactoryGame/Buildable/Factory/ConveyorMonitor/Build_ConveyorMonitor.Build_ConveyorMonitor_C")), FFINAdapterSettings{FVector(0,0,0), FRotator(), false, 1});
 }
 
 bool AFINNetworkAdapter::FindConnection(AActor* Actor, FVector HitLocation, FTransform& OutTransform, bool& OutMesh, int& OutMaxCables) {
