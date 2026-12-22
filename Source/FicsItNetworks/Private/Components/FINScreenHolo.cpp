@@ -2,22 +2,23 @@
 #include "FGColoredInstanceMeshProxy.h"
 #include "Buildables/FGBuildableFactoryBuilding.h"
 #include "Components/FINScreen.h"
+#include "ModuleSystem/FINModuleSystemPanel.h"
 #include "Net/UnrealNetwork.h"
 
 /**
  * Rotation with X along the surface normal, upright if possible,
- * and with the edges aligned to the closest axis of the hit actor (e.g. along a slanted beam).
+ * and with the edges aligned to the closest of the given axes (e.g. along a slanted beam).
  */
-static FQuat GetSurfaceAlignedRotation(const FVector& Normal, const AActor* Actor) {
+static FQuat GetAxesAlignedRotation(const FVector& Normal, const FQuat* Axes) {
 	// On (nearly) horizontal surfaces there is no "up", so use the shortest rotation instead
 	FVector Up = FVector::VectorPlaneProject(FVector::UpVector, Normal);
 	if (!Up.Normalize(0.01)) Up = FQuat::FindBetweenNormals(FVector::ForwardVector, Normal).RotateVector(FVector::UpVector);
 
 	FVector AlignedUp = Up;
-	if (IsValid(Actor)) {
+	if (Axes) {
 		double BestDot = 0.0;
 		for (EAxis::Type Axis : {EAxis::Z, EAxis::X, EAxis::Y}) {
-			FVector Direction = FVector::VectorPlaneProject(FRotationMatrix(Actor->GetActorRotation()).GetUnitAxis(Axis), Normal);
+			FVector Direction = FVector::VectorPlaneProject(FQuatRotationMatrix(*Axes).GetUnitAxis(Axis), Normal);
 			if (!Direction.Normalize(0.01)) continue;
 			const double Dot = FVector::DotProduct(Direction, Up);
 			// Tolerance prevents flickering if two axes are equally close
@@ -28,6 +29,36 @@ static FQuat GetSurfaceAlignedRotation(const FVector& Normal, const AActor* Acto
 		}
 	}
 	return FRotationMatrix::MakeFromXZ(Normal, AlignedUp).ToQuat();
+}
+
+static FQuat GetSurfaceAlignedRotation(const FVector& Normal, const AActor* Actor) {
+	if (!IsValid(Actor)) return GetAxesAlignedRotation(Normal, nullptr);
+	const FQuat Axes = Actor->GetActorQuat();
+	return GetAxesAlignedRotation(Normal, &Axes);
+}
+
+/**
+ * Returns the module panel (control panels, sectionable panels, ...) whose front surface got hit, or nullptr.
+ */
+static UFINModuleSystemPanel* FindModulePanel(const FHitResult& Hit) {
+	USceneComponent* Component = Hit.GetComponent();
+	while (IsValid(Component) && !Component->IsA<UFINModuleSystemPanel>()) Component = Component->GetAttachParent();
+	UFINModuleSystemPanel* Panel = Cast<UFINModuleSystemPanel>(Component);
+	if (!IsValid(Panel) && IsValid(Hit.GetActor())) {
+		// Panel meshes are not always attached to the panel component, so pick the panel facing the hit
+		double BestDot = 0.9;
+		TInlineComponentArray<UFINModuleSystemPanel*> Panels(Hit.GetActor());
+		for (UFINModuleSystemPanel* Candidate : Panels) {
+			const double Dot = FVector::DotProduct(Candidate->GetUpVector(), Hit.ImpactNormal);
+			if (Dot > BestDot) {
+				BestDot = Dot;
+				Panel = Candidate;
+			}
+		}
+	}
+	// Only the front surface, modules are placed along the panel's up vector
+	if (IsValid(Panel) && FVector::DotProduct(Panel->GetUpVector(), Hit.ImpactNormal) > 0.5) return Panel;
+	return nullptr;
 }
 
 AFINScreenHolo::AFINScreenHolo() {
@@ -94,7 +125,9 @@ int32 AFINScreenHolo::GetBaseCostMultiplier() const {
 bool AFINScreenHolo::IsValidHitResult(const FHitResult& hitResult) const {
 	if (bSnapped) return true;
 	// Walls, foundations, ramps, pillars, beams, stairs, walkways, ...
-	return IsValid(Cast<AFGBuildableFactoryBuilding>(hitResult.GetActor()));
+	if (IsValid(Cast<AFGBuildableFactoryBuilding>(hitResult.GetActor()))) return true;
+	// Front surface of control panels
+	return IsValid(FindModulePanel(hitResult));
 }
 
 void AFINScreenHolo::SetHologramLocationAndRotation(const FHitResult& hitResult) {
@@ -120,6 +153,22 @@ void AFINScreenHolo::SetHologramLocationAndRotation(const FHitResult& hitResult)
 			if (ScreenHeight == 0) ScreenHeight = 1;
 			if (ScreenWidth == 0) ScreenWidth = 1;
 		}
+	} else if (UFINModuleSystemPanel* Panel = FindModulePanel(hitResult)) {
+		// Snap to the 10 cm module grid of the panel surface, so screens line up with modules and with each other
+		const FTransform& PanelTransform = Panel->GetComponentTransform();
+		FVector Local = PanelTransform.InverseTransformPosition(hitResult.ImpactPoint);
+		Local.X = FMath::RoundToDouble(Local.X / 10.0) * 10.0;
+		Local.Y = FMath::RoundToDouble(Local.Y / 10.0) * 10.0;
+		Local.Z = 0.0;
+		Normal = Panel->GetUpVector();
+		ScreenHeight = 1;
+		ScreenWidth = 1;
+		const FQuat PanelAxes = Panel->GetComponentQuat();
+		FQuat Quat = GetAxesAlignedRotation(Normal, &PanelAxes);
+		// Every scroll step turns the screen by 90 degrees to stay on the grid
+		const int32 Roll = GetScrollRotateValue() / FMath::Max(GetRotationStep(), 1) * 90;
+		FQuat NewQuat = Quat * FRotator(0, 0, Roll).Quaternion();
+		SetActorLocationAndRotation(PanelTransform.TransformPosition(Local), NewQuat.Rotator());
 	} else {
 		Normal = hitResult.ImpactNormal;
 		ScreenHeight = 1;
