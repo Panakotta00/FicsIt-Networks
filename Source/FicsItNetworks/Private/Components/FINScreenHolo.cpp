@@ -61,6 +61,19 @@ static UFINModuleSystemPanel* FindModulePanel(const FHitResult& Hit) {
 	return nullptr;
 }
 
+/**
+ * Snaps the center of a single screen tile along one axis of a module panel, so that the outer edge of the screen frame
+ * lies on the 10 cm module grid and does not stick out of the panel. Panels smaller than the screen get it centered.
+ */
+static double SnapScreenToPanelAxis(double Position, int PanelCells) {
+	constexpr double CellSize = 10.0;
+	constexpr double HalfScreenSize = 55.0; // 100 cm tile + 5 cm frame on each side
+	const double PanelSize = PanelCells * CellSize;
+	if (PanelSize <= HalfScreenSize * 2.0) return PanelSize / 2.0;
+	const double Edge = FMath::RoundToDouble((Position - HalfScreenSize) / CellSize) * CellSize;
+	return FMath::Clamp(Edge, 0.0, PanelSize - HalfScreenSize * 2.0) + HalfScreenSize;
+}
+
 AFINScreenHolo::AFINScreenHolo() {
 	PrimaryActorTick.bCanEverTick = true;
 	SetActorTickEnabled(true);
@@ -154,11 +167,11 @@ void AFINScreenHolo::SetHologramLocationAndRotation(const FHitResult& hitResult)
 			if (ScreenWidth == 0) ScreenWidth = 1;
 		}
 	} else if (UFINModuleSystemPanel* Panel = FindModulePanel(hitResult)) {
-		// Snap to the 10 cm module grid of the panel surface, so screens line up with modules and with each other
+		// Snap to the module grid of the panel surface, so screens line up with the panel, its modules and each other
 		const FTransform& PanelTransform = Panel->GetComponentTransform();
 		FVector Local = PanelTransform.InverseTransformPosition(hitResult.ImpactPoint);
-		Local.X = FMath::RoundToDouble(Local.X / 10.0) * 10.0;
-		Local.Y = FMath::RoundToDouble(Local.Y / 10.0) * 10.0;
+		Local.X = SnapScreenToPanelAxis(Local.X, Panel->PanelHeight);
+		Local.Y = SnapScreenToPanelAxis(Local.Y, Panel->PanelWidth);
 		Local.Z = 0.0;
 		Normal = Panel->GetUpVector();
 		ScreenHeight = 1;
