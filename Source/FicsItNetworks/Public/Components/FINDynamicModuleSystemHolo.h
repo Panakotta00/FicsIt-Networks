@@ -34,18 +34,9 @@ class FICSITNETWORKS_API AFINDynamicModuleSystemHolo : public AFINModuleSystemHo
 		UPROPERTY(EditDefaultsOnly)
 		bool DynamicHeightAllowed;
 
-		UPROPERTY(EditDefaultsOnly)
-		bool bBidirectionalPlacementAllowed;
+		/** Panel cell of the first click, the module gets dragged from here to the cell below the cursor. */
+		FIntPoint DragStart = FIntPoint::ZeroValue;
 
-		int MinWidth;
-		
-		int MinHeight;
-		
-		int MaxWidth;
-		
-		int MaxHeight;
-		
-		
 		// Sets default values for this actor's properties
 		AFINDynamicModuleSystemHolo();
 		// Called when the game starts or when spawned
@@ -56,12 +47,18 @@ class FICSITNETWORKS_API AFINDynamicModuleSystemHolo : public AFINModuleSystemHo
 		virtual void CheckValidFloor() override;
 		virtual void ConfigureActor(AFGBuildable* inBuildable) const override;
 		virtual AActor* Construct(TArray<AActor*>& out_children, FNetConstructionID netConstructionID) override;
+		virtual int32 GetBaseCostMultiplier() const override;
+		virtual void SerializeConstructMessage(FArchive& ar, FNetConstructionID id) override;
 
 	protected:
 		
 		void ConstructParts();
-		bool TrySnapToActor(const FHitResult& hitResult);
-		void SetHologramLocationAndRotation(const FHitResult& hit);
+		virtual bool TrySnapToActor(const FHitResult& hitResult) override;
+		virtual void SetHologramLocationAndRotation(const FHitResult& hit) override;
+		virtual FVector getModuleSize() override;
+
+		/** Updates the size, origin and validity of the module so it covers the cells from DragStart to DragEnd. */
+		void UpdateDragArea(const FIntPoint& DragEnd);
 
 	public:
 		// Called every frame

@@ -53,6 +53,14 @@ bool AFINModuleSystemHolo::checkSpace(FVector min, FVector max) {
 	}
 	return true;
 }
+
+bool AFINModuleSystemHolo::isModuleAllowed() const {
+	for (const UClass* allowed : Snapped->AllowedModules) {
+		if (mBuildClass->IsChildOf(allowed)) return true;
+	}
+	return false;
+}
+
 FVector AFINModuleSystemHolo::getModuleSize() {
 	UObject* module = const_cast<AFGBuildable*>(GetDefault<AFGBuildable>(mBuildClass));
 	auto o = Cast<IFINModuleSystemModule>(module);
@@ -135,15 +143,7 @@ bool AFINModuleSystemHolo::TrySnapToActor(const FHitResult& hitResult) {
         UFINModuleSystemPanel::GetModuleSpace(SnappedLoc, SnappedRot = 3, getModuleSize(), min, max);
 		break;
 	}
-	bIsPlacementValid = checkSpace(min, max);
-	if (bIsPlacementValid) {
-		bIsPlacementValid = false;
-		for (auto& allowed : Snapped->AllowedModules) {
-			if (mBuildClass->IsChildOf(allowed)) {
-				bIsPlacementValid = true;
-			}
-		}
-	}
+	bIsPlacementValid = checkSpace(min, max) && isModuleAllowed();
 	SetHologramLocationAndRotation(hitResult);
 	return true;
 }

@@ -1,7 +1,19 @@
 ﻿// 
 #include "Components/FINDynamicModuleSystemHolo.h"
 
+#include "ModuleSystem/FINModuleSystemPanel.h"
 #include "Net/UnrealNetwork.h"
+
+/** Calculates the cells covered along one panel axis. The size is always positive, the direction only moves the first cell. */
+static void GetDragRange(const int Start, const int End, bool bGrowPositive, const int MinSize, const int MaxSize, const int PanelSize, int& OutMin, int& OutMax) {
+	const int Drag = End - Start;
+	const int Size = FMath::Clamp(FMath::Abs(Drag) + 1, MinSize, MaxSize);
+	if (Drag != 0) bGrowPositive = Drag > 0;
+	OutMin = bGrowPositive ? Start : Start - Size + 1;
+	// The minimum size can reach over the edge of the panel, so push it back in
+	if (Size <= PanelSize) OutMin = FMath::Clamp(OutMin, 0, PanelSize - Size);
+	OutMax = OutMin + Size - 1;
+}
 
 // Sets default values
 AFINDynamicModuleSystemHolo::AFINDynamicModuleSystemHolo() {
@@ -49,8 +61,9 @@ void AFINDynamicModuleSystemHolo::EndPlay(const EEndPlayReason::Type EndPlayReas
 
 void AFINDynamicModuleSystemHolo::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(AFINDynamicModuleSystemHolo, DynamicWidth);
-	DOREPLIFETIME(AFINDynamicModuleSystemHolo, DynamicHeight);
+	// The building player calculates the size locally, an older size from the server must not get mixed with the current origin
+	DOREPLIFETIME_CONDITION(AFINDynamicModuleSystemHolo, DynamicWidth, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(AFINDynamicModuleSystemHolo, DynamicHeight, COND_SkipOwner);
 }
 
 
@@ -69,6 +82,33 @@ AActor* AFINDynamicModuleSystemHolo::Construct(TArray<AActor*>& out_children, FN
 	bPlaced = false;
 
 	return Super::Construct(out_children, netConstructionID);
+}
+
+int32 AFINDynamicModuleSystemHolo::GetBaseCostMultiplier() const {
+	// Has to match AFINDefaultDynamicSizedModule::GetDismantleRefundReturnsMultiplier
+	return FMath::Max(FMath::Abs(DynamicWidth) * FMath::Abs(DynamicHeight) / 10, 1);
+}
+
+void AFINDynamicModuleSystemHolo::SerializeConstructMessage(FArchive& ar, FNetConstructionID id) {
+	Super::SerializeConstructMessage(ar, id);
+
+	// The server builds from its own copy of this hologram, so panel, origin and size have to be sent along together
+	UObject* Panel = Snapped;
+	int32 X = SnappedLoc.X, Y = SnappedLoc.Y, Rot = SnappedRot;
+	ar << Panel << X << Y << Rot << DynamicWidth << DynamicHeight;
+
+	if (ar.IsLoading()) {
+		Snapped = Cast<UFINModuleSystemPanel>(Panel);
+		SnappedLoc = FVector(X, Y, 0);
+		SnappedRot = Rot;
+
+		bIsPlacementValid = false;
+		if (IsValid(Snapped) && DynamicWidth > 0 && DynamicHeight > 0) {
+			FVector Min = FVector::ZeroVector, Max = FVector::ZeroVector;
+			UFINModuleSystemPanel::GetModuleSpace(SnappedLoc, SnappedRot, getModuleSize(), Min, Max);
+			bIsPlacementValid = checkSpace(Min, Max) && isModuleAllowed();
+		}
+	}
 }
 
 void AFINDynamicModuleSystemHolo::CheckValidFloor() {}
@@ -96,9 +136,6 @@ void AFINDynamicModuleSystemHolo::ConstructParts() {
 		auto q = Cast<IFINDynamicModuleBuildable>(Object);
 		if (q) {
 			q->Execute_SpawnComponents(Object, DynamicWidth, DynamicHeight, this, RootComponent, Parts);
-			q->Execute_GetMinimumDynamicSize(Object, MinWidth, MinHeight);
-			q->Execute_GetMaximumDynamicSize(Object, MaxWidth, MaxHeight);
-			
 			RootComponent->SetMobility(EComponentMobility::Movable);
 			for (USceneComponent* Part : Parts) {
 				Part->SetMobility(EComponentMobility::Movable);
@@ -126,105 +163,63 @@ bool AFINDynamicModuleSystemHolo::TrySnapToActor(const FHitResult& hitResult) {
 	return true;
 }
 
-#pragma optimize( "", off )
-void AFINDynamicModuleSystemHolo::SetHologramLocationAndRotation(const FHitResult& hit) {
-	if (!IsValid(Snapped)) return;
-	FVector ModuleSize = FVector::ZeroVector;
-	if (bPlaced) {
-		FVector loc = Snapped->GetComponentToWorld().InverseTransformPosition(hit.Location);
-		FVector SecondLoc = loc;
-		SecondLoc = SecondLoc / 10.0;
-		SecondLoc.X = floor(SecondLoc.X);
-		SecondLoc.Y = floor(SecondLoc.Y);
-		SecondLoc.Z = 0;
-
-		ModuleSize = SecondLoc - SnappedLoc;
-
-		FVector min = FVector(0);
-		FVector max = FVector(0);
-		switch (SnappedRot) {
-			case 0:
-				UFINModuleSystemPanel::GetModuleSpace(SnappedLoc, SnappedRot, ModuleSize, min, max);
-				break;
-			case 1:
-				ModuleSize = FVector(ModuleSize.Y, -ModuleSize.X, 0);
-				UFINModuleSystemPanel::GetModuleSpace(SnappedLoc, SnappedRot, ModuleSize, min, max);
-				break;
-			case 2:
-				ModuleSize = FVector(-ModuleSize.X, -ModuleSize.Y, 0);
-				UFINModuleSystemPanel::GetModuleSpace(SnappedLoc, SnappedRot, ModuleSize, min, max);
-				break;
-			case 3:
-				ModuleSize = FVector(-ModuleSize.Y, ModuleSize.X, 0);
-				UFINModuleSystemPanel::GetModuleSpace(SnappedLoc, SnappedRot, ModuleSize, min, max);
-				break;
-		}
-		bIsPlacementValid = checkSpace(min, max);
-		int ModX = ModuleSize.X;
-		int ModY = ModuleSize.Y;
-		if (ModX != 0) {
-			if (!bBidirectionalPlacementAllowed && ModX < 0) {
-				ModX = MinWidth;	
-			}
-			int xf = ModX / abs(ModX);
-			DynamicWidth = std::clamp(abs(ModX), MinWidth, MaxWidth) * xf;
-		}else {
-			DynamicWidth = MinWidth;
-		}
-		if (ModY != 0) {
-			if (!bBidirectionalPlacementAllowed && ModY < 0) {
-				ModY = MinHeight;
-			}
-			int yf = ModY / abs(ModY);
-			DynamicHeight = std::clamp(abs(ModY), MinHeight, MaxHeight) * yf;
-		}else {
-			DynamicHeight = MinHeight;
-		}
-	} else {
-		DynamicWidth = 1;
-		DynamicHeight = 1;
-		
-		FVector loc = SnappedLoc;
-		switch (SnappedRot) {
-		case 0:
-			break;
-		case 1:
-			loc = loc + FVector{1, 0, 0};
-			break;
-		case 2:
-			loc = loc + FVector{1, 1, 0};
-			break;
-		case 3:
-			loc = loc + FVector{0, 1, 0};
-			break;
-		}
-		loc = loc * 10.0;
-
-		FRotator rot = {0, SnappedRot * 90.0f, 0.0f};
-		rot = Snapped->GetComponentToWorld().TransformRotation(rot.Quaternion()).Rotator();
-		loc = Snapped->GetComponentToWorld().TransformPosition(loc);
-		SetActorScale3D(Snapped->GetComponentScale());
-		SetActorLocationAndRotation(loc, rot);
-	}
-
-	if(ShowCompass && IsValid(CompassRose)) {
-		//AFGBuildable* module = const_cast<AFGBuildable*>(GetDefault<AFGBuildable>(mBuildClass));
-		FVector ActorLocation = { (getModuleSize().X - 1) * 5,  (ModuleSize.Y - 1 ) * 5,0};
-		ActorLocation += CompassSurfaceOffset;
-		//FVector ArrowLocation = {0, }
-		CompassRose->SetRelativeLocation(ActorLocation);
-	}
-	if(EnableInformationDisplay && IsValid(InformationComponent)) {
-		// Roze is having issues getting the Z position correct for the text.
-		InformationComponent->SetMobility(EComponentMobility::Movable);
-		InformationComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		FVector ActorLocation = { (ModuleSize.X - 1) * 5,  (ModuleSize.Y - 1 ) * 5,0};
-		ActorLocation += InformationDisplayOffset;
-		if(ShowCompass && IsValid(CompassRose)) {
-			ActorLocation.Z = CompassRose->GetRelativeLocation().Z;   // Dunno why this works, but it does. 
-		}
-		InformationComponent->SetRelativeLocation(ActorLocation);
-		OnInformationUpdate(InformationComponent, hit, Snapped, SnappedLoc, SnappedRot);
-	}
+FVector AFINDynamicModuleSystemHolo::getModuleSize() {
+	return FVector(DynamicWidth, DynamicHeight, 0);
 }
-#pragma optimize( "", on )
+
+void AFINDynamicModuleSystemHolo::SetHologramLocationAndRotation(const FHitResult& hit) {
+	if (!IsValid(Snapped)) {
+		bIsPlacementValid = false;
+		return;
+	}
+
+	const FVector Loc = Snapped->GetComponentToWorld().InverseTransformPosition(hit.Location) / 10.0;
+	const FIntPoint Cell(
+		FMath::Clamp(FMath::FloorToInt32(Loc.X), 0, Snapped->PanelHeight - 1),
+		FMath::Clamp(FMath::FloorToInt32(Loc.Y), 0, Snapped->PanelWidth - 1));
+	if (!bPlaced) DragStart = Cell;
+	UpdateDragArea(Cell);
+
+	Super::SetHologramLocationAndRotation(hit);
+}
+
+void AFINDynamicModuleSystemHolo::UpdateDragArea(const FIntPoint& DragEnd) {
+	int MinWidth = 1, MinHeight = 1, MaxWidth = 1, MaxHeight = 1;
+	UObject* Object = mBuildClass->GetDefaultObject();
+	if (Object->Implements<UFINDynamicModuleBuildable>()) {
+		IFINDynamicModuleBuildable::Execute_GetMinimumDynamicSize(Object, MinWidth, MinHeight);
+		IFINDynamicModuleBuildable::Execute_GetMaximumDynamicSize(Object, MaxWidth, MaxHeight);
+	}
+	MinWidth = FMath::Max(MinWidth, 1);
+	MinHeight = FMath::Max(MinHeight, 1);
+	MaxWidth = FMath::Max(MaxWidth, MinWidth);
+	MaxHeight = FMath::Max(MaxHeight, MinHeight);
+
+	// The width of the module runs along the X axis of the panel, unless it is rotated by 90 or 270 degrees
+	const bool bSwapped = SnappedRot % 2 != 0;
+	const FIntPoint MinSize = bSwapped ? FIntPoint(MinHeight, MinWidth) : FIntPoint(MinWidth, MinHeight);
+	const FIntPoint MaxSize = bSwapped ? FIntPoint(MaxHeight, MaxWidth) : FIntPoint(MaxWidth, MaxHeight);
+	// Directions the module extends to from its origin, see UFINModuleSystemPanel::GetModuleSpace
+	const bool bPositiveX = SnappedRot == 0 || SnappedRot == 3;
+	const bool bPositiveY = SnappedRot == 0 || SnappedRot == 1;
+
+	// An axis without drag has no direction yet, so try the other side as well if the default one is blocked
+	FIntPoint Min, Max;
+	bool bFree = false;
+	for (int Try = 0; Try < 4 && !bFree; ++Try) {
+		FIntPoint TryMin, TryMax;
+		GetDragRange(DragStart.X, DragEnd.X, bPositiveX != ((Try & 1) != 0), MinSize.X, MaxSize.X, Snapped->PanelHeight, TryMin.X, TryMax.X);
+		GetDragRange(DragStart.Y, DragEnd.Y, bPositiveY != ((Try & 2) != 0), MinSize.Y, MaxSize.Y, Snapped->PanelWidth, TryMin.Y, TryMax.Y);
+		bFree = checkSpace(FVector(TryMin.X, TryMin.Y, 0), FVector(TryMax.X, TryMax.Y, 0));
+		if (Try == 0 || bFree) {
+			Min = TryMin;
+			Max = TryMax;
+		}
+	}
+	bIsPlacementValid = bFree && isModuleAllowed();
+
+	const FIntPoint Size = Max - Min + FIntPoint(1, 1);
+	DynamicWidth = bSwapped ? Size.Y : Size.X;
+	DynamicHeight = bSwapped ? Size.X : Size.Y;
+	SnappedLoc = FVector(bPositiveX ? Min.X : Max.X, bPositiveY ? Min.Y : Max.Y, 0);
+}
