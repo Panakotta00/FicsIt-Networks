@@ -13,7 +13,9 @@
 #include "FIRHypertubeSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "FGCharacterPlayer.h"
+#include "FGCharacterMovementComponent.h"
 #include "Buildables/FGBuildablePipeHyperJunction.h"
+#include "Buildables/FGPipeHyperStart.h"
 #include "Reflection/Source/Static/FIRSourceStaticHooks.h"
 
 DEFINE_LOG_CATEGORY(LogFicsItReflection);
@@ -164,6 +166,19 @@ void AFGBuildablePipeHyperJunction_OnPipeEnterReal_Hook(CallScope<EPipeHyperEnte
 
 TMulticastDelegate<void()> FFicsItReflectionModule::OnReflectionInitialized;
 
+/**
+ * The hypertube entrance overrides CanProduce without checking for standby, so in standby it kept running at full power.
+ * Runs on the factory threads, so it must only read the flag.
+ */
+void AFGPipeHyperStart_CanProduce_Hook(CallScope<bool(*)(const AFGPipeHyperStart*)>& Scope, const AFGPipeHyperStart* self) {
+	if (self->IsProductionPaused()) Scope.Override(false);
+}
+
+/** The hypertube entrance blueprint only checks for power before it lets a player enter, so standby has to be checked here too (client and server). */
+void UFGCharacterMovementComponent_EnterPipeHyper_Hook(CallScope<bool(*)(UFGCharacterMovementComponent*, AFGPipeHyperStart*)>& Scope, UFGCharacterMovementComponent* self, AFGPipeHyperStart* HyperStart) {
+	if (IsValid(HyperStart) && HyperStart->IsProductionPaused()) Scope.Override(false);
+}
+
 void FFicsItReflectionModule::StartupModule() {
 	TArray<FCoreRedirect> redirects;
 	redirects.Add(FCoreRedirect{ECoreRedirectFlags::Type_Struct, TEXT("/Script/FicsItNetworks.FINNetworkTrace"), TEXT("/Script/FicsItReflection.FIRTrace")});
@@ -258,6 +273,9 @@ void FFicsItReflectionModule::StartupModule() {
 	SUBSCRIBE_METHOD_VIRTUAL(AFGBuildablePipeHyperJunction::GetDefaultOutputConnection, GetDefault<AFGBuildablePipeHyperJunction>(), &AFGBuildablePipeHyperJunction_GetDefaultOutputConnection_Hook);
 	SUBSCRIBE_METHOD_VIRTUAL(AFGBuildablePipeHyperJunction::OnPipeEnterReal, GetDefault<AFGBuildablePipeHyperJunction>(), &AFGBuildablePipeHyperJunction_OnPipeEnterReal_Hook);
 #pragma warning(pop)
+
+	SUBSCRIBE_METHOD_VIRTUAL(AFGPipeHyperStart::CanProduce_Implementation, GetDefault<AFGPipeHyperStart>(), &AFGPipeHyperStart_CanProduce_Hook);
+	SUBSCRIBE_METHOD(UFGCharacterMovementComponent::EnterPipeHyper, &UFGCharacterMovementComponent_EnterPipeHyper_Hook);
 #else
 		FFIRGlobalRegisterHelper::Register();
 		FFicsItReflectionModule::Get().PopulateSources();
