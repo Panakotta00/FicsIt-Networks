@@ -548,7 +548,7 @@ namespace FINLua {
 
 			int luaSleepContinue(lua_State* L, int, lua_KContext) {
 				double timeout = lua_tonumber(L, 1);
-				double now = FPlatformTime::Seconds();
+				double now = luaFIN_getRuntime(L).GetTime();
 				if (now < timeout) {
 					lua_pushnumber(L, timeout);
 					return luaFIN_yield(L, 1, NULL, luaSleepContinue);
@@ -564,7 +564,7 @@ namespace FINLua {
 			 * @parameter	seconds		number		Seconds		Number of seconds to wait
 			 * @return		future		Future		Future		The future that will finish after the given amount of seconds
 			 */)", sleep) {
-				double timeout = FPlatformTime::Seconds() + luaL_checknumber(L, 1);
+				double timeout = luaFIN_getRuntime(L).GetTime() + luaL_checknumber(L, 1);
 				lua_settop(L, 0);
 				lua_pushnumber(L, timeout);
 				luaFIN_pushLuaFutureCFunction(L, reinterpret_cast<lua_CFunction>(reinterpret_cast<void*>(luaSleepContinue)), 1);
@@ -1141,7 +1141,7 @@ namespace FINLua {
 		lua_geti(L, LUA_REGISTRYINDEX, LUAFIN_RIDX_HIDDENGLOBALS);
 		lua_getfield(L, -1, LUAFIN_HIDDENGLOBAL_TIMEOUTREGISTRY);
 
-		double now = FPlatformTime::Seconds();
+		double now = luaFIN_getRuntime(L).GetTime();
 
 		TOptional<double> minTimeout;
 

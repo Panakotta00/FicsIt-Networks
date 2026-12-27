@@ -41,6 +41,9 @@ private:
 
 	FFINLuaRuntimePersistenceState* PersistenceState = nullptr;
 
+	/** Difference between the clock of this runtime and the platform time in seconds. */
+	double TimeOffset = 0.0;
+
 	FFINLuaRuntime(const FFINLuaRuntime&) = delete;
 	FFINLuaRuntime(FFINLuaRuntime&&) = delete;
 	FFINLuaRuntime& operator=(const FFINLuaRuntime&) = delete;
@@ -82,6 +85,12 @@ public:
 
 	TOptional<TTuple<int, int>> Tick();
 	TTuple<int, int> LuaTick();
+
+	/**
+	 * Clock of this runtime in seconds, all timeouts of the Lua code refer to it.
+	 * It gets saved with the Lua state and continues when loading, because the platform time starts over with every boot of the PC.
+	 */
+	double GetTime() const;
 
 	EStatus GetStatus() const;
 	TOptional<FString> GetError() const;
