@@ -4,15 +4,18 @@
 #include "ModuleSystem/FINModuleSystemPanel.h"
 #include "Net/UnrealNetwork.h"
 
-/** Calculates the cells covered along one panel axis. The size is always positive, the direction only moves the first cell. */
-static void GetDragRange(const int Start, const int End, bool bGrowPositive, const int MinSize, const int MaxSize, const int PanelSize, int& OutMin, int& OutMax) {
-	const int Drag = End - Start;
-	const int Size = FMath::Clamp(FMath::Abs(Drag) + 1, MinSize, MaxSize);
-	if (Drag != 0) bGrowPositive = Drag > 0;
-	OutMin = bGrowPositive ? Start : Start - Size + 1;
+/** Calculates the cells the smallest possible module covers along one panel axis, before it gets dragged. */
+static void GetStartRange(const int Start, const bool bGrowPositive, const int MinSize, const int PanelSize, int& OutMin, int& OutMax) {
+	OutMin = bGrowPositive ? Start : Start - MinSize + 1;
 	// The minimum size can reach over the edge of the panel, so push it back in
-	if (Size <= PanelSize) OutMin = FMath::Clamp(OutMin, 0, PanelSize - Size);
-	OutMax = OutMin + Size - 1;
+	if (MinSize <= PanelSize) OutMin = FMath::Clamp(OutMin, 0, PanelSize - MinSize);
+	OutMax = OutMin + MinSize - 1;
+}
+
+/** Extends the start cells along one panel axis up to the dragged cell. The start cells always stay covered. */
+static void GetDragRange(const int StartMin, const int StartMax, const int End, const int MaxSize, int& OutMin, int& OutMax) {
+	OutMin = FMath::Max(FMath::Min(StartMin, End), StartMax - MaxSize + 1);
+	OutMax = FMath::Min(FMath::Max(StartMax, End), StartMin + MaxSize - 1);
 }
 
 // Sets default values
@@ -177,13 +180,12 @@ void AFINDynamicModuleSystemHolo::SetHologramLocationAndRotation(const FHitResul
 	const FIntPoint Cell(
 		FMath::Clamp(FMath::FloorToInt32(Loc.X), 0, Snapped->PanelHeight - 1),
 		FMath::Clamp(FMath::FloorToInt32(Loc.Y), 0, Snapped->PanelWidth - 1));
-	if (!bPlaced) DragStart = Cell;
 	UpdateDragArea(Cell);
 
 	Super::SetHologramLocationAndRotation(hit);
 }
 
-void AFINDynamicModuleSystemHolo::UpdateDragArea(const FIntPoint& DragEnd) {
+void AFINDynamicModuleSystemHolo::UpdateDragArea(const FIntPoint& Cell) {
 	int MinWidth = 1, MinHeight = 1, MaxWidth = 1, MaxHeight = 1;
 	UObject* Object = mBuildClass->GetDefaultObject();
 	if (Object->Implements<UFINDynamicModuleBuildable>()) {
@@ -203,18 +205,26 @@ void AFINDynamicModuleSystemHolo::UpdateDragArea(const FIntPoint& DragEnd) {
 	const bool bPositiveX = SnappedRot == 0 || SnappedRot == 3;
 	const bool bPositiveY = SnappedRot == 0 || SnappedRot == 1;
 
-	// An axis without drag has no direction yet, so try the other side as well if the default one is blocked
-	FIntPoint Min, Max;
+	FIntPoint Min = FIntPoint::ZeroValue, Max = FIntPoint::ZeroValue;
 	bool bFree = false;
-	for (int Try = 0; Try < 4 && !bFree; ++Try) {
-		FIntPoint TryMin, TryMax;
-		GetDragRange(DragStart.X, DragEnd.X, bPositiveX != ((Try & 1) != 0), MinSize.X, MaxSize.X, Snapped->PanelHeight, TryMin.X, TryMax.X);
-		GetDragRange(DragStart.Y, DragEnd.Y, bPositiveY != ((Try & 2) != 0), MinSize.Y, MaxSize.Y, Snapped->PanelWidth, TryMin.Y, TryMax.Y);
-		bFree = checkSpace(FVector(TryMin.X, TryMin.Y, 0), FVector(TryMax.X, TryMax.Y, 0));
-		if (Try == 0 || bFree) {
-			Min = TryMin;
-			Max = TryMax;
+	if (bPlaced) {
+		GetDragRange(DragStartMin.X, DragStartMax.X, Cell.X, MaxSize.X, Min.X, Max.X);
+		GetDragRange(DragStartMin.Y, DragStartMax.Y, Cell.Y, MaxSize.Y, Min.Y, Max.Y);
+		bFree = checkSpace(FVector(Min.X, Min.Y, 0), FVector(Max.X, Max.Y, 0));
+	} else {
+		// Try the other sides of the cell as well if the default one is blocked
+		for (int Try = 0; Try < 4 && !bFree; ++Try) {
+			FIntPoint TryMin, TryMax;
+			GetStartRange(Cell.X, bPositiveX != ((Try & 1) != 0), MinSize.X, Snapped->PanelHeight, TryMin.X, TryMax.X);
+			GetStartRange(Cell.Y, bPositiveY != ((Try & 2) != 0), MinSize.Y, Snapped->PanelWidth, TryMin.Y, TryMax.Y);
+			bFree = checkSpace(FVector(TryMin.X, TryMin.Y, 0), FVector(TryMax.X, TryMax.Y, 0));
+			if (Try == 0 || bFree) {
+				Min = TryMin;
+				Max = TryMax;
+			}
 		}
+		DragStartMin = Min;
+		DragStartMax = Max;
 	}
 	bIsPlacementValid = bFree && isModuleAllowed();
 

@@ -34,8 +34,9 @@ class FICSITNETWORKS_API AFINDynamicModuleSystemHolo : public AFINModuleSystemHo
 		UPROPERTY(EditDefaultsOnly)
 		bool DynamicHeightAllowed;
 
-		/** Panel cell of the first click, the module gets dragged from here to the cell below the cursor. */
-		FIntPoint DragStart = FIntPoint::ZeroValue;
+		/** Panel cells the module covers at the first click, they stay covered while it gets dragged to the cell below the cursor. */
+		FIntPoint DragStartMin = FIntPoint::ZeroValue;
+		FIntPoint DragStartMax = FIntPoint::ZeroValue;
 
 		// Sets default values for this actor's properties
 		AFINDynamicModuleSystemHolo();
@@ -57,8 +58,8 @@ class FICSITNETWORKS_API AFINDynamicModuleSystemHolo : public AFINModuleSystemHo
 		virtual void SetHologramLocationAndRotation(const FHitResult& hit) override;
 		virtual FVector getModuleSize() override;
 
-		/** Updates the size, origin and validity of the module so it covers the cells from DragStart to DragEnd. */
-		void UpdateDragArea(const FIntPoint& DragEnd);
+		/** Updates the size, origin and validity of the module so it covers the start cells and the given cell below the cursor. */
+		void UpdateDragArea(const FIntPoint& Cell);
 
 	public:
 		// Called every frame
