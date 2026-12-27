@@ -7,6 +7,8 @@
 #include "Buildables/FGBuildable.h"
 #include "Buildables/FGBuildableFactory.h"
 #include "Buildables/FGBuildableManufacturer.h"
+#include "Buildables/FGBuildableConveyorBase.h"
+#include "Buildables/FGBuildableConveyorMonitor.h"
 
 BeginClass(AFGBuildable, "Buildable", "Buildable", "The base class of all buildables.")
 	Hook(UFIRBuildableHook)
@@ -212,5 +214,52 @@ BeginClassFunc(getIngredients, "Get Ingredients", "Returns a array of item amoun
 		Ingredients.Add((FIRAny)Ingredient);
 	}
 	ingredients = Ingredients;
+} EndFunc()
+EndClass()
+
+BeginClass(AFGBuildableConveyorMonitor, "ConveyorMonitor", "Conveyor Throughput Monitor", "A monitor attached to a conveyor belt that measures how many items pass it per minute. The value is averaged over the last minute.")
+	Hook(UFIRConveyorMonitorHook)
+BeginSignal(ThroughputChanged, "Throughput Changed", "Triggers when the measured throughput or its confidence changes. The monitor updates its value every few seconds, depending on the belt speed.")
+	SignalParam(0, RInt, itemsPerMinute, "Items per Minute", "The new measured throughput in items per minute.")
+	SignalParam(1, RFloat, confidence, "Confidence", "The new confidence of the measurement in percent (0 to 100).")
+EndSignal()
+BeginProp(RInt, itemsPerMinute, "Items per Minute", "The measured throughput in items per minute, averaged over the last minute. -1 if nothing was measured yet.") {
+	FIRReturn (FIRInt)self->GetCalculatedAverage();
+} EndProp()
+BeginProp(RFloat, confidence, "Confidence", "How much of the averaging time span is filled with data, in percent (0 to 100). Below 100 the throughput is still settling.") {
+	FIRReturn self->GetConfidence();
+} EndProp()
+BeginProp(RFloat, offsetAlongConveyor, "Offset Along Conveyor", "The distance from the start of the conveyor to the monitor. (in cm)") {
+	FIRReturn self->GetOffsetAlongConveyor();
+} EndProp()
+BeginProp(RFloat, timePerSection, "Time per Section", "The time span one averaging section covers. Depends on the belt speed. (in s)") {
+	FIRReturn self->GetTimePerAverageSection();
+} EndProp()
+BeginProp(RFloat, maxAverageDuration, "Max Average Duration", "The total time span the throughput gets averaged over. (in s)") {
+	FIRReturn self->GetMaxTotalAverageDuration();
+} EndProp()
+BeginFunc(getConveyor, "Get Conveyor", "Returns the conveyor belt or lift this monitor is attached to.") {
+	OutVal(0, RTrace<AFGBuildable>, conveyor, "Conveyor", "The conveyor this monitor is attached to.")
+	FIRBody()
+	conveyor = Ctx.GetTrace() / self->GetConveyorBase();
+} EndFunc()
+BeginFunc(getSections, "Get Sections", "Returns the averaging sections the throughput is calculated from, oldest first. The arrays have the same length, the index of each array refers to the same section.", 0) {
+	OutVal(0, RArray<RFloat>, itemsPerMinute, "Items per Minute", "The throughput of each section in items per minute.")
+	OutVal(1, RArray<RInt>, numItems, "Num Items", "The number of items that passed during each section.")
+	OutVal(2, RArray<RFloat>, durations, "Durations", "The time span each section covers. (in s)")
+	FIRBody()
+	FIRArray Rates, Items, Times;
+	for (const FItemMonitorData& Data : self->GetAverageDataForUIRepresentation()) {
+		Rates.Add((FIRFloat)Data.FloatLocalAverage);
+		Items.Add((FIRInt)Data.NumItems);
+		Times.Add((FIRFloat)Data.UpdateTime);
+	}
+	itemsPerMinute = Rates;
+	numItems = Items;
+	durations = Times;
+} EndFunc()
+BeginFunc(resetData, "Reset Data", "Clears all measured data. The monitor starts measuring again with a confidence of 0.", 0) {
+	FIRBody()
+	self->PlayerResetMonitorData();
 } EndFunc()
 EndClass()

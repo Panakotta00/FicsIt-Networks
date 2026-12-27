@@ -147,6 +147,9 @@ BeginProp(RFloat, fluidBoxFlowDrain, "Fluid Box Flow Drain", "Returns the drain 
 BeginProp(RFloat, fluidBoxFlowLimit, "Fluid Box Flow Limit", "Returns the the maximum flow limit of this fluid container") {
 	FIRReturn self->GetFluidIntegrant()->GetFluidBox()->FlowLimit;
 } EndProp()
+BeginProp(RFloat, fluidBoxMaxContent, "Fluid Box Max Content", "Returns the maximum amount of fluid this fluid container can hold") {
+	FIRReturn self->GetFluidIntegrant()->GetFluidBox()->MaxContent;
+} EndProp()
 BeginProp(RInt, networkID, "Get Network ID", "Returns the network ID of the pipe network this connection is associated with") {
 	FIRReturn (int64)self->GetPipeNetworkID();
 } EndProp();
