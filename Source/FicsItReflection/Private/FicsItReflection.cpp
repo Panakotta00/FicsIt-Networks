@@ -106,6 +106,8 @@ static const AFGCharacterPlayer* FIRResolveHypertubePlayer(const UObject* Contex
 	return Controller ? Cast<AFGCharacterPlayer>(Controller->GetPawn()) : nullptr;
 }
 
+#if PLATFORM_WINDOWS
+// Windows only, see the subscription in StartupModule
 void AFGBuildablePipeHyperJunction_GetAvailableOutputConnections_Hook(CallScope<TArray<FFGHypertubeJunctionOutputConnectionInfo>(*)(const AFGBuildablePipeHyperJunction*, const UFGPipeConnectionComponentBase*, AFGCharacterPlayer*)>& Scope, const AFGBuildablePipeHyperJunction* self, const UFGPipeConnectionComponentBase* Input, AFGCharacterPlayer* Player) {
 	AFIRHypertubeSubsystem* Subsystem = AFIRHypertubeSubsystem::Get(self);
 	UFGPipeConnectionComponentBase* Forced = Subsystem ? Subsystem->GetForcedOutputForInput(self, Input, FIRResolveHypertubePlayer(self, Player)) : nullptr;
@@ -117,6 +119,7 @@ void AFGBuildablePipeHyperJunction_GetAvailableOutputConnections_Hook(CallScope<
 	});
 	Scope.Override(Filtered.Num() > 0 ? Filtered : Outputs);
 }
+#endif
 
 void AFGBuildablePipeHyperJunction_GetDefaultOutputConnection_Hook(CallScope<UFGPipeConnectionComponentBase*(*)(const AFGBuildablePipeHyperJunction*, const UFGPipeConnectionComponentBase*)>& Scope, const AFGBuildablePipeHyperJunction* self, const UFGPipeConnectionComponentBase* Input) {
 	AFIRHypertubeSubsystem* Subsystem = AFIRHypertubeSubsystem::Get(self);
@@ -251,13 +254,18 @@ void FFicsItReflectionModule::StartupModule() {
 	SUBSCRIBE_METHOD_VIRTUAL(UFGFactoryConnectionComponent::Factory_Internal_GrabOutputInventory, GetDefault<UFGFactoryConnectionComponent>(), &UFGFactoryConnectionComponent_InternalGrabOutputInventory_Hook);
 
 	// Runs on server and clients, the client predicts the hypertube movement with the same junction outputs.
-	// SML casts the hook of a function returning a struct by value (TArray) in a way MSVC reports as C4191.
+#if PLATFORM_WINDOWS
+	// SML hooks of functions returning a struct by value (TArray) mix up self and the return value on Linux and crash the server:
+	// https://github.com/satisfactorymodding/SatisfactoryModLoader/issues/436
+	// The hook only filters the outputs a player can pick from, OnPipeEnterReal still enforces the forced output on a Linux server.
+	// SML also casts these hooks in a way MSVC reports as C4191.
 #pragma warning(push)
 #pragma warning(disable : 4191)
 	SUBSCRIBE_METHOD_VIRTUAL(AFGBuildablePipeHyperJunction::GetAvailableOutputConnections, GetDefault<AFGBuildablePipeHyperJunction>(), &AFGBuildablePipeHyperJunction_GetAvailableOutputConnections_Hook);
+#pragma warning(pop)
+#endif
 	SUBSCRIBE_METHOD_VIRTUAL(AFGBuildablePipeHyperJunction::GetDefaultOutputConnection, GetDefault<AFGBuildablePipeHyperJunction>(), &AFGBuildablePipeHyperJunction_GetDefaultOutputConnection_Hook);
 	SUBSCRIBE_METHOD_VIRTUAL(AFGBuildablePipeHyperJunction::OnPipeEnterReal, GetDefault<AFGBuildablePipeHyperJunction>(), &AFGBuildablePipeHyperJunction_OnPipeEnterReal_Hook);
-#pragma warning(pop)
 #else
 		FFIRGlobalRegisterHelper::Register();
 		FFicsItReflectionModule::Get().PopulateSources();
