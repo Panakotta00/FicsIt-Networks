@@ -18,6 +18,15 @@ namespace FINLua {
 	int luaFIN_runTasks_continue(lua_State*L, int, lua_KContext);
 	int luaFIN_timeoutTask(lua_State*L, int, lua_KContext);
 
+	/**
+	 * Pushes the table that maps a future to the set of futures waiting for it.
+	 *
+	 * A future waiting for another one is often referenced by nothing else, so this has to be persisted.
+	 * It is a separate table instead of a user value of the future, because the waiting future references the
+	 * awaited one as well, and Eris can not persist such a cycle through the special persistence of the futures.
+	 */
+	void luaFIN_pushFutureDependants(lua_State* L);
+
 	LuaModule(R"(/**
 	 * @LuaModule		FutureModule
 	 * @DisplayName		Future Module
@@ -210,16 +219,22 @@ namespace FINLua {
 					}
 					default:
 						// Queue dependant Callbacks
-						lua_getiuservalue(L, 1, 3);
-						lua_pushnil(L);
-						while (lua_next(L, -2) != 0) {
-							lua_pop(L, 1);
-							lua_pushvalue(L, -1);
-							lua_pushcclosure(L, luaFIN_callbackPoll, 1);
-							luaFIN_pushCallback(L);
+						luaFIN_pushFutureDependants(L);
+						lua_pushvalue(L, 1);
+						if (lua_rawget(L, -2) == LUA_TTABLE) {
+							lua_pushnil(L);
+							while (lua_next(L, -2) != 0) {
+								lua_pop(L, 1);
+								lua_pushvalue(L, -1);
+								lua_pushcclosure(L, luaFIN_callbackPoll, 1);
+								luaFIN_pushCallback(L);
+							}
 						}
-						lua_newtable(L);
-						lua_setiuservalue(L, 1, 3);
+						lua_pop(L, 1);
+						lua_pushvalue(L, 1);
+						lua_pushnil(L);
+						lua_rawset(L, -3);
+						lua_pop(L, 1);
 
 						lua_closethread(thread, L);
 
@@ -330,7 +345,7 @@ namespace FINLua {
 			}
 
 			int unpersist(lua_State* L) {
-				lua_newuserdatauv(L, 0, 3);
+				lua_newuserdatauv(L, 0, 2);
 				luaL_setmetatable(L, _Name);
 
 				lua_pushvalue(L, lua_upvalueindex(1));
@@ -339,9 +354,6 @@ namespace FINLua {
 
 				lua_pushvalue(L, lua_upvalueindex(2));
 				lua_setiuservalue(L, -2, 2);
-
-				lua_newtable(L);
-				lua_setiuservalue(L, -2, 3);
 
 				luaFIN_pushPollCallback(L, -1);
 				return 1;
@@ -352,8 +364,6 @@ namespace FINLua {
 			 */)", __persist) {
 				lua_getiuservalue(L, 1, 1);
 				lua_getiuservalue(L, 1, 2);
-				//lua_getiuservalue(L, 1, 3);
-				//lua_getiuservalue(L, 1, 4);
 				lua_pushcclosure(L, unpersist, 2);
 				return 1;
 			}
@@ -794,12 +804,10 @@ namespace FINLua {
 	void luaFIN_pushLuaFuture(lua_State* L, int Thread) {
 		Thread = lua_absindex(L, Thread);
 		luaL_checktype(L, Thread, LUA_TTHREAD);
-		lua_newuserdatauv(L, 0, 3);
+		lua_newuserdatauv(L, 0, 2);
 		luaL_setmetatable(L, FutureModule::Future::_Name);
 		lua_pushvalue(L, Thread);
 		lua_setiuservalue(L, -2, 1);
-		lua_newtable(L);
-		lua_setiuservalue(L, -2, 3);
 	}
 
 	void luaFIN_pushLuaFutureLuaFunction(lua_State* L, int args) {
@@ -903,6 +911,22 @@ namespace FINLua {
 		lua_callk(L, 1, LUA_MULTRET, ctx, func);
 	}
 
+	void luaFIN_pushFutureDependants(lua_State* L) {
+		lua_geti(L, LUA_REGISTRYINDEX, LUAFIN_RIDX_HIDDENGLOBALS);
+		// States saved by older versions do not contain the table
+		if (lua_getfield(L, -1, LUAFIN_HIDDENGLOBAL_FUTUREDEPENDANTS) != LUA_TTABLE) {
+			lua_pop(L, 1);
+			lua_newtable(L);
+			lua_newtable(L);
+			lua_pushstring(L, "k");
+			lua_setfield(L, -2, "__mode");
+			lua_setmetatable(L, -2);
+			lua_pushvalue(L, -1);
+			lua_setfield(L, -3, LUAFIN_HIDDENGLOBAL_FUTUREDEPENDANTS);
+		}
+		lua_remove(L, -2);
+	}
+
 	void luaFIN_futureDependsOn(lua_State* L, int dependant, int dependency) {
 		dependant = lua_absindex(L, dependant);
 		dependency = lua_absindex(L, dependency);
@@ -912,11 +936,19 @@ namespace FINLua {
 			luaFIN_warning(L, "Future tried to depend on it self", true);
 			return;
 		}
-		lua_getiuservalue(L, dependency, 3);
+		luaFIN_pushFutureDependants(L);
+		lua_pushvalue(L, dependency);
+		if (lua_rawget(L, -2) != LUA_TTABLE) {
+			lua_pop(L, 1);
+			lua_newtable(L);
+			lua_pushvalue(L, dependency);
+			lua_pushvalue(L, -2);
+			lua_rawset(L, -4);
+		}
 		lua_pushvalue(L, dependant);
 		lua_pushinteger(L, 0);
-		lua_settable(L, -3);
-		lua_pop(L, 1);
+		lua_rawset(L, -3);
+		lua_pop(L, 2);
 	}
 
 	int luaFIN_futureRun(lua_State* L) {
