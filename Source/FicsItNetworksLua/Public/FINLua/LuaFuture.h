@@ -5,6 +5,7 @@
 
 #define LUAFIN_HIDDENGLOBAL_FUTUREREGISTRY "future-registry"
 #define LUAFIN_HIDDENGLOBAL_TIMEOUTREGISTRY "timeout-registry"
+#define LUAFIN_HIDDENGLOBAL_FUTUREDEPENDANTS "future-dependants"
 
 namespace FINLua {
 	typedef TSharedRef<TFIRInstancedStruct<FFINFuture>> FLuaFuture;
