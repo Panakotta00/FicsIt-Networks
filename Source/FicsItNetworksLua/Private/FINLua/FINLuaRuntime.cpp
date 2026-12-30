@@ -8,6 +8,13 @@
 #include "FINLua/LuaFuture.h"
 #include "Containers/Union.h"
 
+// Index of the runtime clock in the persisted data table
+#define LUAFIN_PERSIST_TIME 4
+
+// States saved without a clock contain timeouts based on the uptime of an unknown PC.
+// Starting far after any possible uptime lets them run out right away, instead of maybe never.
+constexpr double LegacyStateTime = 1.0e9;
+
 void luaWarnF(void* ud, const char* msg, int tocont) {
 	UFILogLibrary::Log(FIL_Verbosity_Warning, UTF8_TO_TCHAR(msg));
 }
@@ -73,6 +80,7 @@ void FFINLuaRuntime::Destroy() {
 	LuaState = nullptr;
 	LuaThread = nullptr;
 	LuaThreadIndex = 0;
+	TimeOffset = 0.0;
 
 	TickActions.Empty();
 }
@@ -138,6 +146,12 @@ TOptional<FString> FFINLuaRuntime::LoadState(FFINLuaRuntimePersistenceState& InS
 
 	LuaThread = lua_tothread(LuaState, LuaThreadIndex);
 
+	// continue the clock where it was when saving
+	lua_geti(LuaState, -1, LUAFIN_PERSIST_TIME);						// ..., data-str, uperm, data, time
+	const double SavedTime = lua_isnumber(LuaState, -1) ? lua_tonumber(LuaState, -1) : LegacyStateTime;
+	TimeOffset = SavedTime - FPlatformTime::Seconds();
+	lua_pop(LuaState, 1);												// ..., data-str, uperm, data
+
 	lua_pop(LuaState, 3);									     		// ...
 
 	return {};
@@ -167,6 +181,8 @@ FFINLuaRuntimePersistenceState FFINLuaRuntime::SaveState() {
 	lua_seti(LuaState, -2, 2);					              					// ..., perm, data
 	lua_pushvalue(LuaState, LuaThreadIndex);											// ..., perm, data, thread
 	lua_seti(LuaState, -2, 3);         											// ..., perm, data
+	lua_pushnumber(LuaState, GetTime());											// ..., perm, data, time
+	lua_seti(LuaState, -2, LUAFIN_PERSIST_TIME);									// ..., perm, data
 
 	PersistenceState = &State;
 
@@ -231,6 +247,10 @@ void luaFIN_lastChanceTickHook(lua_State* L, lua_Debug*) {
 	}
 }
 
+double FFINLuaRuntime::GetTime() const {
+	return FPlatformTime::Seconds() + TimeOffset;
+}
+
 TOptional<TTuple<int, int>> FFINLuaRuntime::Tick() {
 	if (!TickActions.IsEmpty()) {
 		TFunction<void()> func;
@@ -239,7 +259,7 @@ TOptional<TTuple<int, int>> FFINLuaRuntime::Tick() {
 		}
 	} else {
 		if (Timeout) {
-			double now = FPlatformTime::Seconds();
+			double now = GetTime();
 			if (*Timeout <= now) {
 				return  {LuaTick()};
 			}

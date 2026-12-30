@@ -171,7 +171,7 @@ namespace FINLua {
 					queue->Events.RemoveAt(0);
 					return luaFIN_pushEventData(L, event.Sender, event.Data);
 				}
-				double currentTime = FPlatformTime::Seconds();
+				double currentTime = luaFIN_getRuntime(L).GetTime();
 				if (timeout > currentTime) {
 					lua_pushnumber(L, timeout);
 					return luaFIN_yield(L, 1, NULL, luaPullContinue);
@@ -193,7 +193,7 @@ namespace FINLua {
 			 */)", pull) {
 				FEventQueue& queue = luaFIN_checkEventQueue(L, 1);
 				double timeout = luaL_checknumber(L, 2);
-				timeout += FPlatformTime::Seconds();
+				timeout += luaFIN_getRuntime(L).GetTime();
 				lua_pop(L, 1);
 				lua_pushnumber(L, timeout);
 				return luaPullContinue(L, 0, NULL);
@@ -301,7 +301,7 @@ namespace FINLua {
 					if (args > 0) {
 						timeout = luaL_checknumber(L, 1);
 					}
-					if (!timeout || *timeout <= FPlatformTime::Seconds()) {
+					if (!timeout || *timeout <= luaFIN_getRuntime(L).GetTime()) {
 						return 0;
 					}
 					lua_pushnumber(L, *timeout);
@@ -329,7 +329,7 @@ namespace FINLua {
 				const int args = lua_gettop(L);
 				if (args > 0) {
 					double timeout = luaL_checknumber(L, 1);
-					timeout += FPlatformTime::Seconds();
+					timeout += luaFIN_getRuntime(L).GetTime();
 					lua_pop(L, args);
 					lua_pushnumber(L, timeout);
 				} else {
