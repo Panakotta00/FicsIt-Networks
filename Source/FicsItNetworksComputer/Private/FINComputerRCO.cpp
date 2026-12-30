@@ -130,6 +130,43 @@ void UFINComputerRCO::GPUT2MouseWheelEvent_Implementation(AFINComputerGPUT2* GPU
 	GPU->netSig_OnMouseWheel(Position, Delta, Modifiers);
 }
 
+void UFINComputerRCO::GPUT2RequestImage_Implementation(AFINComputerGPUT2* GPU, int32 Revision, int32 Offset) {
+	constexpr int32 BlockSize = 8 * 1024;
+
+	if (!IsValid(GPU)) return;
+
+	TSharedPtr<const FFINGPUT2EncodedImage> Image;
+	if (Offset > 0) Image = GPUT2Transfers.FindRef(GPU);
+	if (!Image || Image->Revision != Revision || Offset >= Image->Data.Num()) {
+		for (auto It = GPUT2Transfers.CreateIterator(); It; ++It) {
+			if (!It.Key().IsValid()) It.RemoveCurrent();
+		}
+		Image = GPU->GetEncodedImage();
+		Offset = 0;
+	}
+
+	const int32 TotalSize = Image->Data.Num();
+	const int32 Size = FMath::Min(BlockSize, TotalSize - Offset);
+	if (Offset + Size < TotalSize) GPUT2Transfers.Add(GPU, Image);
+	else GPUT2Transfers.Remove(GPU);
+	GPUT2ReceiveImageBlock(GPU, Image->Revision, TotalSize, Offset, TArray<uint8>(Image->Data.GetData() + Offset, Size));
+}
+
+void UFINComputerRCO::GPUT2ReceiveImageBlock_Implementation(AFINComputerGPUT2* GPU, int32 Revision, int32 TotalSize, int32 Offset, const TArray<uint8>& Block) {
+	if (IsValid(GPU)) GPU->ReceiveImageBlock(Revision, TotalSize, Offset, Block);
+}
+
+bool UFINComputerRCO::EnterGPUT2ImageQueue(AFINComputerGPUT2* GPU) {
+	constexpr int32 MaxTransfers = 16;
+
+	GPUT2ImageQueue.RemoveAll([](const TWeakObjectPtr<AFINComputerGPUT2>& Entry) { return !Entry.IsValid(); });
+	return GPUT2ImageQueue.AddUnique(GPU) < MaxTransfers;
+}
+
+void UFINComputerRCO::LeaveGPUT2ImageQueue(AFINComputerGPUT2* GPU) {
+	GPUT2ImageQueue.Remove(GPU);
+}
+
 void UFINComputerRCO::SetLabel_Implementation(UFGInventoryComponent* Inventory, int32 Index, const FString& Label) {
 	FInventoryStack stack;
 	Inventory->GetStackFromIndex(Index, stack);

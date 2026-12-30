@@ -1,6 +1,7 @@
 #include "ComputerModules/PCI/FINComputerGPUT2.h"
 
 #include "FGPlayerController.h"
+#include "FicsItNetworksComputer.h"
 #include "FINComputerRCO.h"
 #include "FINMediaSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
@@ -9,7 +10,11 @@
 #include "FIRException.h"
 #include "Fonts/FontCache.h"
 #include "Fonts/FontMeasure.h"
+#include "Misc/Compression.h"
+#include "Net/UnrealNetwork.h"
 #include "Rendering/SlateRenderer.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 const FName FFINGPUT2WidgetStyle::TypeName(TEXT("FFINGPUT2WidgetStyle"));
 
@@ -355,64 +360,223 @@ bool SFINGPUT2Widget::SupportsKeyboardFocus() const {
 	return true;
 }
 
+AFINComputerGPUT2::AFINComputerGPUT2() {
+	// The screen can be anywhere, so its image number has to reach clients that are far away from the computer too
+	bAlwaysRelevant = true;
+}
+
+void AFINComputerGPUT2::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const {
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AFINComputerGPUT2, ImageRevision);
+}
+
 void AFINComputerGPUT2::Tick(float DeltaSeconds) {
 	Super::Tick(DeltaSeconds);
 
-	if (!DrawCalls2Send.IsEmpty()) {
-		for (int i = 0; i < 10 && !DrawCalls2Send.IsEmpty(); ++i) {
-			TArray<FFIRInstancedStruct> Chunk;
-			for (int j = 0; j < 10; ++j) {
-				FFIRInstancedStruct* DrawCall = DrawCalls2Send.Peek();
-				if (!DrawCall) break;
-				Chunk.Add(*DrawCall);
-				DrawCalls2Send.Pop();
-			}
-			Client_AddDrawCallChunk(Chunk);
-		}
-		if (DrawCalls2Send.IsEmpty()) {
-			Client_FlushDrawCalls();
-		}
-	} else if (bFlushOverNetwork) {
-		Client_CleanDrawCalls();
-		bFlushOverNetwork = false;
-		for (const FFIRInstancedStruct& DrawCall : FrontBufferDrawCalls) {
-			DrawCalls2Send.Enqueue(DrawCall);
-		}
+	if (!HasAuthority()) {
+		UpdateImageTransfer(DeltaSeconds);
+		return;
 	}
+
+	{
+		FScopeLock Lock(&DrawingMutex);
+		if (!bFlushOverNetwork) return;
+		bFlushOverNetwork = false;
+	}
+	++ImageRevision;
+	EncodedImage.Reset();
+	ForceNetUpdate();
+}
+
+UFINComputerRCO* AFINComputerGPUT2::GetRCO() const {
+	AFGPlayerController* Controller = GetWorld()->GetFirstPlayerController<AFGPlayerController>();
+	return Controller ? Controller->GetRemoteCallObjectOfClass<UFINComputerRCO>() : nullptr;
+}
+
+void AFINComputerGPUT2::UpdateImageTransfer(float DeltaSeconds) {
+	constexpr float Timeout = 30.0f;
+
+	if (bReceivingImage) {
+		TimeSinceLastBlock += DeltaSeconds;
+		if (TimeSinceLastBlock > Timeout) EndImageTransfer();
+		return;
+	}
+
+	UFINComputerRCO* RCO = GetRCO();
+	if (!RCO) return;
+
+	if (ImageRevision <= ReceivedRevision || !Screen.IsValidPtr()) {
+		RCO->LeaveGPUT2ImageQueue(this);
+		return;
+	}
+
+	if (!RCO->EnterGPUT2ImageQueue(this)) return;
+	bReceivingImage = true;
+	TimeSinceLastBlock = 0.0f;
+	IncomingRevision = 0;
+	IncomingData.Reset();
+	RCO->GPUT2RequestImage(this, 0, 0);
+}
+
+void AFINComputerGPUT2::EndImageTransfer() {
+	bReceivingImage = false;
+	IncomingRevision = 0;
+	IncomingData.Empty();
+	// Leaving the queue lets the other GPUs go first, even if this one already has a newer image again
+	if (UFINComputerRCO* RCO = GetRCO()) RCO->LeaveGPUT2ImageQueue(this);
+}
+
+void AFINComputerGPUT2::ReceiveImageBlock(int32 Revision, int32 TotalSize, int32 Offset, const TArray<uint8>& Block) {
+	if (!bReceivingImage) return;
+
+	if (Offset == 0) {
+		IncomingRevision = Revision;
+		IncomingData.Reset(TotalSize);
+	} else if (Revision != IncomingRevision || Offset != IncomingData.Num()) {
+		return;
+	}
+	IncomingData.Append(Block);
+	TimeSinceLastBlock = 0.0f;
+
+	if (IncomingData.Num() < TotalSize) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2RequestImage(this, IncomingRevision, IncomingData.Num());
+		return;
+	}
+
+	TArray<FFIRInstancedStruct> DrawCalls;
+	if (DecodeDrawCalls(IncomingData, DrawCalls)) {
+		FScopeLock Lock(&DrawingMutex);
+		FrontBufferDrawCalls = MoveTemp(DrawCalls);
+	} else {
+		UE_LOG(LogFicsItNetworksComputer, Error, TEXT("GPU T2 '%s' received an invalid image (revision %i, %i bytes)"), *GetName(), Revision, TotalSize);
+	}
+	ReceivedRevision = Revision;
+	EndImageTransfer();
+}
+
+TSharedRef<const FFINGPUT2EncodedImage> AFINComputerGPUT2::GetEncodedImage() {
+	if (!EncodedImage) {
+		TSharedRef<FFINGPUT2EncodedImage> Image = MakeShared<FFINGPUT2EncodedImage>();
+		Image->Revision = ImageRevision;
+		FScopeLock Lock(&DrawingMutex);
+		EncodeDrawCalls(FrontBufferDrawCalls, Image->Data);
+		EncodedImage = Image;
+	}
+	return EncodedImage.ToSharedRef();
+}
+
+/**
+ * Format: uncompressed size (int32), then compressed: list of the used draw call types, number of draw calls,
+ * and for each draw call the index of its type and its values without any property names.
+ */
+void AFINComputerGPUT2::EncodeDrawCalls(const TArray<FFIRInstancedStruct>& DrawCalls, TArray<uint8>& OutData) {
+	TArray<UScriptStruct*> Types;
+	int32 Count = 0;
+	for (const FFIRInstancedStruct& DrawCall : DrawCalls) {
+		if (!DrawCall.GetPtr<FFINGPUT2DrawCall>()) continue;
+		Types.AddUnique(DrawCall.GetStruct());
+		++Count;
+	}
+
+	TArray<uint8> Raw;
+	FMemoryWriter Writer(Raw);
+	int32 TypeCount = Types.Num();
+	Writer << TypeCount;
+	for (UScriptStruct* Type : Types) {
+		FString Path = Type->GetPathName();
+		Writer << Path;
+	}
+	Writer << Count;
+	for (const FFIRInstancedStruct& DrawCall : DrawCalls) {
+		if (!DrawCall.GetPtr<FFINGPUT2DrawCall>()) continue;
+		uint8 TypeIndex = static_cast<uint8>(Types.IndexOfByKey(DrawCall.GetStruct()));
+		Writer << TypeIndex;
+		DrawCall.GetStruct()->SerializeBin(Writer, DrawCall.GetData());
+	}
+
+	int32 RawSize = Raw.Num();
+	int32 CompressedSize = FCompression::CompressMemoryBound(NAME_Zlib, RawSize);
+	OutData.SetNumUninitialized(sizeof(int32) + CompressedSize);
+	FMemory::Memcpy(OutData.GetData(), &RawSize, sizeof(int32));
+	verify(FCompression::CompressMemory(NAME_Zlib, OutData.GetData() + sizeof(int32), CompressedSize, Raw.GetData(), RawSize, COMPRESS_BiasSpeed));
+	OutData.SetNum(sizeof(int32) + CompressedSize);
+}
+
+bool AFINComputerGPUT2::DecodeDrawCalls(const TArray<uint8>& Data, TArray<FFIRInstancedStruct>& OutDrawCalls) {
+	OutDrawCalls.Empty();
+
+	int32 RawSize = 0;
+	if (Data.Num() <= static_cast<int32>(sizeof(int32))) return false;
+	FMemory::Memcpy(&RawSize, Data.GetData(), sizeof(int32));
+	if (RawSize <= 0) return false;
+
+	TArray<uint8> Raw;
+	Raw.SetNumUninitialized(RawSize);
+	if (!FCompression::UncompressMemory(NAME_Zlib, Raw.GetData(), RawSize, Data.GetData() + sizeof(int32), Data.Num() - static_cast<int32>(sizeof(int32)))) return false;
+
+	FMemoryReader Reader(Raw);
+	int32 TypeCount = 0;
+	Reader << TypeCount;
+	TArray<UScriptStruct*> Types;
+	for (int32 i = 0; i < TypeCount; ++i) {
+		FString Path;
+		Reader << Path;
+		UScriptStruct* Type = Reader.IsError() ? nullptr : FindObject<UScriptStruct>(nullptr, *Path);
+		if (!Type || !Type->IsChildOf(FFINGPUT2DrawCall::StaticStruct())) return false;
+		Types.Add(Type);
+	}
+
+	int32 Count = 0;
+	Reader << Count;
+	if (Reader.IsError() || Count < 0 || Count > RawSize) return false;
+	OutDrawCalls.Reserve(Count);
+	for (int32 i = 0; i < Count; ++i) {
+		uint8 TypeIndex = 0;
+		Reader << TypeIndex;
+		if (Reader.IsError() || !Types.IsValidIndex(TypeIndex)) break;
+		const FFIRInstancedStruct& DrawCall = OutDrawCalls.Emplace_GetRef(Types[TypeIndex]);
+		Types[TypeIndex]->SerializeBin(Reader, DrawCall.GetData());
+	}
+	if (Reader.IsError() || OutDrawCalls.Num() != Count) {
+		OutDrawCalls.Empty();
+		return false;
+	}
+	return true;
 }
 
 TSharedPtr<SWidget> AFINComputerGPUT2::CreateWidget() {
-	UFINComputerRCO* RCO = Cast<UFINComputerRCO>(Cast<AFGPlayerController>(GetWorld()->GetFirstPlayerController())->GetRemoteCallObjectOfClass(UFINComputerRCO::StaticClass()));
 	TSharedRef<SFINGPUT2Widget> ScreenWidget = SNew(SFINGPUT2Widget, this)
 	.Style(&Style)
-	.OnMouseDown_Lambda([this, RCO](FVector2D position, int modifiers) {
-		RCO->GPUT2MouseEvent(this, 0, position, modifiers);
+	.OnMouseDown_Lambda([this](FVector2D position, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2MouseEvent(this, 0, position, modifiers);
 	})
-	.OnMouseUp_Lambda([this, RCO](FVector2D position, int modifiers) {
-		RCO->GPUT2MouseEvent(this, 1, position, modifiers);
+	.OnMouseUp_Lambda([this](FVector2D position, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2MouseEvent(this, 1, position, modifiers);
 	})
-	.OnMouseMove_Lambda([this, RCO](FVector2D position, int modifiers) {
-		RCO->GPUT2MouseEvent(this, 2, position, modifiers);
+	.OnMouseMove_Lambda([this](FVector2D position, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2MouseEvent(this, 2, position, modifiers);
 	})
-	.OnMouseWheel_Lambda([this, RCO](FVector2D position, float delta, int modifiers) {
-		RCO->GPUT2MouseWheelEvent(this, position, delta, modifiers);
+	.OnMouseWheel_Lambda([this](FVector2D position, float delta, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2MouseWheelEvent(this, position, delta, modifiers);
 	})
-	.OnMouseEnter_Lambda([this, RCO](FVector2D position, int modifiers) {
-		RCO->GPUT2MouseEvent(this, 3, position, modifiers);
+	.OnMouseEnter_Lambda([this](FVector2D position, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2MouseEvent(this, 3, position, modifiers);
 	})
-	.OnMouseLeave_Lambda([this, RCO](FVector2D position, int modifiers) {
-		RCO->GPUT2MouseEvent(this, 4, position, modifiers);
+	.OnMouseLeave_Lambda([this](FVector2D position, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2MouseEvent(this, 4, position, modifiers);
 	})
-	.OnKeyDown_Lambda([this, RCO](uint32 c, uint32 key, int modifiers) {
-		RCO->GPUT2KeyEvent(this, 0, c, key, modifiers);
+	.OnKeyDown_Lambda([this](uint32 c, uint32 key, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2KeyEvent(this, 0, c, key, modifiers);
 	})
-	.OnKeyUp_Lambda([this, RCO](uint32 c, uint32 key, int modifiers) {
-		RCO->GPUT2KeyEvent(this, 1, c, key, modifiers);
+	.OnKeyUp_Lambda([this](uint32 c, uint32 key, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2KeyEvent(this, 1, c, key, modifiers);
 	})
-	.OnKeyChar_Lambda([this, RCO](TCHAR c, int modifiers) {
-		RCO->GPUT2KeyCharEvent(this, FString::Chr(c), modifiers);
+	.OnKeyChar_Lambda([this](TCHAR c, int modifiers) {
+		if (UFINComputerRCO* RCO = GetRCO()) RCO->GPUT2KeyCharEvent(this, FString::Chr(c), modifiers);
 	})
 	.DrawCalls_Lambda([this]() {
+		FScopeLock Lock(&DrawingMutex);
 		return FrontBufferDrawCalls;
 	})
 	.CaptureEscKey_Lambda([this]() {
@@ -425,6 +589,7 @@ void AFINComputerGPUT2::FlushDrawCalls() {
 	FScopeLock Lock(&DrawingMutex);
 	FrontBufferDrawCalls = BackBufferDrawCalls;
 	BackBufferDrawCalls.Empty();
+	bFlushOverNetwork = true;
 }
 
 void AFINComputerGPUT2::AddDrawCall(TFIRInstancedStruct<FFINGPUT2DrawCall> DrawCall) {
@@ -434,7 +599,6 @@ void AFINComputerGPUT2::AddDrawCall(TFIRInstancedStruct<FFINGPUT2DrawCall> DrawC
 
 void AFINComputerGPUT2::netFunc_flush() {
 	FlushDrawCalls();
-	bFlushOverNetwork = true;
 }
 
 void AFINComputerGPUT2::netFunc_pushTransform(FVector2D translation, double rotation, FVector2D scale) {
@@ -478,11 +642,11 @@ void AFINComputerGPUT2::netFunc_drawBezier(FVector2D p1, FVector2D p2, FVector2D
 }
 
 void AFINComputerGPUT2::netFunc_drawBox(FFINGPUT2DC_Box BoxSettings) {
-	BackBufferDrawCalls.Add(BoxSettings);
+	AddDrawCall(BoxSettings);
 }
 
 void AFINComputerGPUT2::netFunc_drawRect(FVector2D position, FVector2D size, FLinearColor color, FString image, double rotation) {
-	BackBufferDrawCalls.Add(FFINGPUT2DC_Box(position, size, rotation, color.QuantizeRound(), image));
+	AddDrawCall(FFINGPUT2DC_Box(position, size, rotation, color.QuantizeRound(), image));
 }
 
 namespace {
@@ -613,19 +777,3 @@ TArray<int64> AFINComputerGPUT2::netFunc_getFontBaselineBatch(TArray<int64> size
 
 	return results;
 }
-
-void AFINComputerGPUT2::Client_CleanDrawCalls_Implementation() {
-	if (HasAuthority()) return;
-	BackBufferDrawCalls.Empty();
-}
-
-void AFINComputerGPUT2::Client_AddDrawCallChunk_Implementation(const TArray<FFIRInstancedStruct>& Chunk) {
-	if (HasAuthority()) return;
-	BackBufferDrawCalls.Append(Chunk);
-}
-
-void AFINComputerGPUT2::Client_FlushDrawCalls_Implementation() {
-	if (HasAuthority()) return;
-	FlushDrawCalls();
-}
-

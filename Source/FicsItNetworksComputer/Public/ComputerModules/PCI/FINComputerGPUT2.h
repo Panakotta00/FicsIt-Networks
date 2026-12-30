@@ -388,10 +388,24 @@ private:
 	FFINGPUT2KeyCharEvent OnKeyCharEvent;
 };
 
+/** The visible draw calls of a GPU T2 at one revision, encoded for the transfer to clients */
+struct FFINGPUT2EncodedImage {
+	int32 Revision = 0;
+	TArray<uint8> Data;
+};
+
+/**
+ * Only the number of the visible image (ImageRevision) gets replicated, to all clients at any distance.
+ * Clients that have the bound screen request the image itself block by block through the RCO,
+ * whenever the image they have is older than ImageRevision. So it doesn't matter when they got the GPU or the screen,
+ * and a client never gets more data than it can receive.
+ */
 UCLASS()
 class FICSITNETWORKSCOMPUTER_API AFINComputerGPUT2 : public AFINComputerGPU {
 	GENERATED_BODY()
 public:
+	AFINComputerGPUT2();
+
 	UPROPERTY(EditAnywhere)
 	FFINGPUT2WidgetStyle Style;
 
@@ -408,12 +422,14 @@ public:
 	
 	void AddDrawCall(TFIRInstancedStruct<FFINGPUT2DrawCall> DrawCall);
 
-	UFUNCTION(NetMulticast, Reliable)
-	void Client_CleanDrawCalls();
-	UFUNCTION(NetMulticast, Reliable)
-	void Client_AddDrawCallChunk(const TArray<FFIRInstancedStruct>& Chunk);
-	UFUNCTION(NetMulticast, Reliable)
-	void Client_FlushDrawCalls();
+	/** Returns the encoded visible image. Server only. The image stays unchanged when the program flushes again. */
+	TSharedRef<const FFINGPUT2EncodedImage> GetEncodedImage();
+
+	/** Adds a block of the requested image, the image gets visible as soon as it is complete. Client only. */
+	void ReceiveImageBlock(int32 Revision, int32 TotalSize, int32 Offset, const TArray<uint8>& Block);
+
+	static void EncodeDrawCalls(const TArray<FFIRInstancedStruct>& DrawCalls, TArray<uint8>& OutData);
+	static bool DecodeDrawCalls(const TArray<uint8>& Data, TArray<FFIRInstancedStruct>& OutDrawCalls);
 
 	// Begin FIN Reflection
 	UFUNCTION()
@@ -938,8 +954,26 @@ private:
 	UPROPERTY(SaveGame)
 	TArray<FFIRInstancedStruct> FrontBufferDrawCalls;
 
-	TQueue<FFIRInstancedStruct> DrawCalls2Send;
-
-	UPROPERTY()
+	/** Set by flush, which can run outside the game thread. Guarded by DrawingMutex. */
 	bool bFlushOverNetwork = true;
+
+	/** Number of the visible image, 0 until the first one is available */
+	UPROPERTY(Replicated)
+	int32 ImageRevision = 0;
+
+	/** Server: encoded visible image, created when the first client requests it */
+	TSharedPtr<const FFINGPUT2EncodedImage> EncodedImage;
+
+	/** Client: number of the image that is in the front buffer */
+	int32 ReceivedRevision = 0;
+
+	/** Client: the running image transfer */
+	bool bReceivingImage = false;
+	int32 IncomingRevision = 0;
+	TArray<uint8> IncomingData;
+	float TimeSinceLastBlock = 0.0f;
+
+	class UFINComputerRCO* GetRCO() const;
+	void UpdateImageTransfer(float DeltaSeconds);
+	void EndImageTransfer();
 };
