@@ -72,7 +72,10 @@ public:
 protected:
 	bool checkSpace(FVector min, FVector max);
 	
-	FVector getModuleSize();
+	/** Checks if the snapped panel accepts the module this hologram builds. */
+	bool isModuleAllowed() const;
+
+	virtual FVector getModuleSize();
 	virtual void ConfigureActor(AFGBuildable* inBuildable) const override;
 
 	UPROPERTY()
